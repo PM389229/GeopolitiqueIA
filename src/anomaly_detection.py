@@ -121,7 +121,7 @@ def detect_anomalies_isoforest(
     for country, sub in daily_or_weekly.groupby("country"):
         sub = sub.sort_values("event_date").copy()
         feats = _build_features(sub, value_col)
-        feats = feats.fillna(method="bfill").fillna(0)
+        feats = feats.bfill().fillna(0)
 
         scaler = StandardScaler()
         X = scaler.fit_transform(feats[feature_cols])
