@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+
+# Data (gardée localement, non versionnée car potentiellement lourde)
+data/raw/
+data/*.csv
+!data/sample_acled.csv
+
+# Outputs
+reports/figures/*.png
+reports/figures/*.html
+!reports/figures/.gitkeep
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Streamlit
+.streamlit/secrets.toml
