@@ -1,11 +1,46 @@
 """
 Chargement et préparation des données ACLED (ou du sample synthétique).
 
-Le loader cherche par ordre de priorité :
-    1. data/acled.csv  (vraies données ACLED téléchargées par l'utilisateur)
-    2. data/sample_acled.csv  (sample synthétique, généré par generate_sample_data.py)
+===========================================================================
+VUE D'ENSEMBLE
+===========================================================================
 
-Si aucun n'est trouvé, le sample est généré automatiquement.
+Rôle unique de ce fichier : transformer un CSV brut (ACLED ou sample) en
+un DataFrame pandas propre, utilisable par le reste du projet. Il fait
+aussi les agrégations temporelles (par jour, par semaine).
+
+Pourquoi un fichier dédié ?
+    On applique le « Single Responsibility Principle » : un fichier = une
+    responsabilité. Avantages :
+        - Si la source de données change demain (autre format, API…), on
+          modifie un seul endroit.
+        - Chaque morceau peut être testé indépendamment.
+        - Le code reste lisible : `data_loader.py` ne parle que de données,
+          `anomaly_detection.py` ne parle que de modèle, etc.
+
+Ce que contient ce fichier :
+    1. La constante DATA_DIR : où chercher les fichiers de données.
+    2. Le dictionnaire ACLED_COLUMN_MAP : les colonnes attendues dans le
+       CSV (permet de gérer des renommages futurs).
+    3. Une fonction privée _resolve_path() : décide quel CSV charger.
+    4. Trois fonctions publiques :
+        - load_events()       : charge et nettoie le CSV.
+        - aggregate_daily()   : agrège les événements par jour et par pays.
+        - aggregate_weekly()  : pareil mais par semaine.
+
+===========================================================================
+STRATÉGIE DE RECHERCHE DU FICHIER
+===========================================================================
+
+Le loader cherche par ordre de priorité :
+    1. data/acled.csv          (vraies données ACLED téléchargées par
+                                l'utilisateur — priorité maximale)
+    2. data/sample_acled.csv   (sample synthétique généré par
+                                generate_sample_data.py)
+    3. Aucun des deux ?        → on génère le sample à la volée.
+
+Ce fallback en cascade garantit que le projet fonctionne immédiatement
+après `git clone`, sans étape manuelle.
 """
 
 from __future__ import annotations

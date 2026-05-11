@@ -1,15 +1,81 @@
 """
 Détection d'anomalies sur séries temporelles d'événements de conflit.
 
-Deux approches comparées :
-    1. Z-score glissant (statistique, simple, interprétable)
-    2. Isolation Forest (machine learning non supervisé)
+===========================================================================
+VUE D'ENSEMBLE
+===========================================================================
 
-Les anomalies détectées correspondent à des "escalades" : journées ou semaines
-où l'activité événementielle s'écarte fortement de la normale historique du pays.
+C'est LE cœur du projet. Ce fichier prend des séries temporelles propres
+(produites par data_loader.py) et identifie les jours anormaux — c'est-à-dire
+les jours où l'activité événementielle s'écarte fortement de la normale
+historique du pays.
 
-C'est exactement la même logique que la détection de pannes industrielles :
-on apprend le comportement normal d'un système, on alerte quand il dévie.
+L'analogie à retenir pour un entretien :
+    C'est exactement la même logique qu'un système de détection de pannes
+    industrielles. On apprend le comportement normal d'un capteur, on alerte
+    quand il dévie. Sauf qu'ici, le « capteur » mesure des événements
+    géopolitiques au lieu d'une température.
+
+===========================================================================
+DEUX APPROCHES, EN PARALLÈLE
+===========================================================================
+
+1. Z-score glissant — statistique classique
+   --------------------------------------
+   - Pour chaque jour, on compare la valeur observée à la moyenne et
+     l'écart-type des N jours précédents.
+   - Si |Z| > seuil (par défaut 2.5), on flague.
+   - Avantages : simple, lisible, robuste, pas besoin d'entraînement.
+   - Limites : ne regarde qu'UNE seule dimension (le compte d'événements).
+
+2. Isolation Forest — machine learning non supervisé
+   -------------------------------------------------
+   - Algorithme qui « isole » les points anormaux dans un arbre de
+     décisions aléatoires. Les points faciles à isoler = les anomalies.
+   - On lui donne plusieurs features par jour : valeur, moyennes mobiles
+     7j et 30j, delta j-1, écart à la moyenne 30j.
+   - Avantages : capture des patterns multivariés que le Z-score rate.
+   - Très utilisé en industrie pour la détection de pannes et de fraude.
+
+3. Combinaison (fonction detect_all)
+   ---------------------------------
+   - Un jour est marqué anormal si AU MOINS UNE des deux méthodes l'a
+     flagué (consensus mou).
+   - Donne un bon compromis rappel / précision.
+
+===========================================================================
+CONTENU DU FICHIER
+===========================================================================
+
+Fonctions publiques :
+    - rolling_zscore(series, window, min_periods)
+        Calcule le Z-score glissant d'une série univariée.
+
+    - detect_anomalies_zscore(daily, value_col, window, threshold)
+        Applique le Z-score sur chaque pays et flague les anomalies.
+
+    - detect_anomalies_isoforest(daily, value_col, contamination)
+        Entraîne un Isolation Forest par pays. Renvoie un IsoForestResult
+        (dataclass avec le DataFrame + le modèle + le scaler).
+
+    - detect_all(daily, ...)
+        Combine les deux méthodes. C'est la fonction « one-shot » qu'on
+        appelle depuis app.py et demo.py.
+
+    - summarize_anomalies(detected)
+        Regroupe les jours anormaux contigus en épisodes lisibles.
+        Transforme une liste de points en liste d'incidents.
+
+Détails d'implémentation à noter :
+    - Les modèles sklearn sont importés PARESSEUSEMENT (à l'intérieur des
+      fonctions) pour que le module reste utilisable même si sklearn n'est
+      pas installé (tant qu'on ne touche qu'au Z-score).
+    - Un Isolation Forest est entraîné PAR PAYS, pas globalement : sinon
+      le modèle confondrait les baselines très différentes (Ukraine vs
+      Mexique). C'est un choix volontaire.
+    - Les features mobiles (rolling_mean_7, _30) génèrent des NaN sur les
+      premiers jours : on les remplit avec bfill() + fillna(0) avant
+      d'entraîner le modèle.
 """
 
 from __future__ import annotations

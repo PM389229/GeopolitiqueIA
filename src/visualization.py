@@ -1,10 +1,70 @@
 """
-Visualisations utilisant les 3 librairies demandées : matplotlib, seaborn, plotly.
+Visualisations : matplotlib + seaborn + plotly.
 
-Chaque fonction renvoie l'objet figure pour qu'elle puisse être :
-- Affichée dans un notebook (`fig.show()` ou simplement la dernière expression)
-- Sauvegardée (`fig.savefig(...)` pour mpl, `fig.write_html(...)` pour plotly)
-- Intégrée dans le dashboard Streamlit (`st.pyplot(fig)` / `st.plotly_chart(fig)`)
+===========================================================================
+VUE D'ENSEMBLE
+===========================================================================
+
+Ce fichier regroupe toutes les fonctions de visualisation. Volontairement
+séparé du dashboard (app.py) et de la logique de détection
+(anomaly_detection.py) — chaque fichier garde une seule responsabilité.
+
+Pourquoi trois librairies ?
+    Chacune brille dans un cas différent. Plutôt que d'en forcer une
+    seule partout, on prend la meilleure pour chaque type de graphique :
+
+    - matplotlib : graphiques détaillés, contrôle pixel-perfect, parfait
+      pour des PNG à exporter dans un rapport ou un poster.
+    - seaborn   : statistiques rapides (heatmaps, distributions). C'est
+      du sucre syntaxique au-dessus de matplotlib avec un meilleur style
+      par défaut.
+    - plotly    : interactivité (zoom, hover, sélection). Indispensable
+      pour le dashboard web : l'utilisateur peut explorer les données
+      sans qu'on ait à coder chaque interaction.
+
+===========================================================================
+CONVENTION
+===========================================================================
+
+Chaque fonction renvoie l'objet figure (matplotlib Figure ou plotly
+Figure). Ne JAMAIS appeler `plt.show()` à l'intérieur — c'est le code
+appelant qui décide quoi faire de la figure :
+    - Notebook   : `fig` en dernière ligne ou `fig.show()`
+    - Script     : `fig.savefig("…")` ou `fig.write_html("…")`
+    - Streamlit  : `st.pyplot(fig)` ou `st.plotly_chart(fig)`
+
+===========================================================================
+CONTENU DU FICHIER
+===========================================================================
+
+Fonctions matplotlib :
+    - plot_timeline_with_anomalies(detected, country)
+        Trace la série quotidienne d'un pays et surligne les jours
+        flagués en rouge. Vue « monitoring » classique.
+
+Fonctions seaborn :
+    - plot_country_month_heatmap(df)
+        Heatmap pays × mois (intensité = nb événements). Vue d'ensemble
+        idéale pour repérer d'un coup d'œil les périodes de tension.
+    - plot_event_type_distribution(df)
+        Répartition des types d'événements (combats, manifs, etc.).
+
+Fonctions plotly (interactives) :
+    - plot_world_map(df, color_by)
+        Carte mondiale géolocalisée. Échantillonnée à 5 000 points max
+        pour rester fluide dans le navigateur.
+    - plot_interactive_timeline(detected, country)
+        Équivalent interactif de plot_timeline_with_anomalies, avec
+        zoom et hover.
+    - plot_top_countries_bar(df, top_n)
+        Bar chart des pays les plus actifs, couleur = fatalités.
+
+Détails d'implémentation :
+    - sns.set_theme() au top du fichier définit le style global pour
+      toutes les figures matplotlib/seaborn.
+    - Les imports plotly sont LOCAUX dans chaque fonction : ça permet
+      d'utiliser les fonctions matplotlib/seaborn même si plotly n'est
+      pas installé.
 """
 
 from __future__ import annotations

@@ -1,13 +1,51 @@
 """
 Démonstration en ligne de commande du pipeline complet.
 
-Pratique pour :
-- Vérifier rapidement que tout fonctionne après installation
-- Générer toutes les figures statiques d'un coup
-- Lire les épisodes anormaux dans la console (sans Streamlit)
+===========================================================================
+VUE D'ENSEMBLE
+===========================================================================
 
-Usage :
+C'est la version SANS INTERFACE WEB du projet : un script qui exécute le
+pipeline complet de bout en bout et affiche les résultats dans le terminal.
+
+Trois cas d'usage :
+    1. Smoke test : vérifier que l'installation est correcte. Si demo.py
+       tourne, tout le projet tourne.
+    2. Génération automatique des figures statiques pour reports/figures/
+       (utile pour mettre à jour le README ou faire un poster).
+    3. Démo en entretien si tu n'as pas envie de lancer Streamlit (par
+       exemple si la connexion est lente).
+
+===========================================================================
+CE QUE FAIT LE SCRIPT, ÉTAPE PAR ÉTAPE
+===========================================================================
+
+[1/4]  Chargement des événements (data_loader.load_events).
+[2/4]  Agrégation quotidienne par pays.
+[3/4]  Détection d'anomalies combinée (Z-score + Isolation Forest),
+       puis regroupement en épisodes.
+[4/4]  Génération de 6 figures PNG dans reports/figures/ :
+           - heatmap_country_month.png
+           - event_type_distribution.png
+           - timeline_<pays>.png pour Ukraine, Sudan, Burkina Faso, Yemen.
+
+===========================================================================
+LANCEMENT
+===========================================================================
+
     python demo.py
+
+Pas besoin de Streamlit installé : ce script n'utilise que matplotlib,
+seaborn, pandas et scikit-learn.
+
+===========================================================================
+NOTE TECHNIQUE
+===========================================================================
+
+`matplotlib.use("Agg")` au tout début force le backend non-interactif :
+matplotlib ne tentera pas d'ouvrir une fenêtre graphique, il écrira
+directement les figures sur disque. Indispensable pour les serveurs
+sans display (CI, scripts batch).
 """
 
 from __future__ import annotations

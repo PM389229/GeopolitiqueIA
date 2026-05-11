@@ -1,19 +1,69 @@
 """
 Génère un jeu de données synthétique imitant le format ACLED.
 
-L'objectif n'est PAS de remplacer les vraies données ACLED, mais de fournir
-un dataset réaliste pour que le projet tourne immédiatement après clone, sans
-que l'utilisateur ait besoin de s'inscrire à ACLED.
+===========================================================================
+VUE D'ENSEMBLE
+===========================================================================
 
-Le dataset inclut volontairement des anomalies (escalades brutales d'événements
-sur certaines périodes) pour que le modèle de détection ait quelque chose à
-trouver.
+Rôle : produire un CSV de ~77 000 événements répartis sur 12 pays et 2 ans,
+au format ACLED, qui permet au projet de tourner immédiatement après clone
+SANS que l'utilisateur ait besoin de s'inscrire sur ACLED.
 
-Pour utiliser de vraies données ACLED :
-    1. Créer un compte gratuit sur https://acleddata.com/
-    2. Télécharger un export CSV (ex: Africa, Middle East, dernière année)
-    3. Le placer dans data/acled.csv
-    4. Le data_loader le détectera automatiquement
+Pourquoi c'est important :
+    - Permet à n'importe qui (recruteur, prof, autre dev) de tester le
+      projet en 1 commande, sans dépendance externe.
+    - Le sample inclut des anomalies CONNUES (volontairement injectées) :
+      on sait à l'avance où sont les escalades, donc on peut vérifier
+      que le détecteur les retrouve. C'est notre « ground truth ».
+
+L'objectif n'est PAS de remplacer les vraies données ACLED, mais d'avoir
+un fallback prêt à l'emploi.
+
+===========================================================================
+COMMENT LE SAMPLE EST CONSTRUIT
+===========================================================================
+
+1. Pour chaque pays, on définit une « tension de fond » (baseline) : le
+   nombre moyen d'événements par jour en régime normal. Plus le chiffre
+   est haut, plus le pays est actif (Ukraine : 18, Colombie : 5).
+
+2. Pour chaque jour, on tire le nombre d'événements selon une loi de
+   Poisson dont le lambda dépend :
+        - du baseline du pays
+        - d'une saisonnalité hebdomadaire légère
+        - d'un bruit lent (irrégularités réalistes)
+        - des ANOMALIES INJECTÉES (multiplicateur x3 à x4 sur quelques
+          jours, par exemple Ukraine en février 2024, Sudan en avril 2023).
+
+3. Chaque compte journalier est ensuite « explosé » en lignes-événements
+   individuelles : pour un jour avec 15 événements, on génère 15 lignes
+   avec types, coordonnées, fatalités.
+
+4. Les fatalités suivent une loi binomiale négative (queue lourde) car
+   la majorité des événements ont 0 victime mais quelques uns sont très
+   meurtriers — comme dans la vraie vie.
+
+===========================================================================
+ANOMALIES INJECTÉES (LISTE DE TEST)
+===========================================================================
+
+Le détecteur doit être capable de retrouver au moins ces escalades :
+    - Ukraine        autour du 20 février 2024 (x4.5 pendant 3 semaines)
+    - Sudan          autour du 15 avril 2023   (x3.8 pendant 1 mois)
+    - Burkina Faso   autour du 10 sept. 2023   (x3.2 pendant 2 semaines)
+    - Yemen          autour du 5 juillet 2024  (x3.5 pendant 10 jours)
+    - Mali           autour du 25 nov. 2023    (x3.0 pendant 18 jours)
+    - Nigeria        autour du 12 mai 2024     (x2.8 pendant 12 jours)
+
+===========================================================================
+UTILISER DE VRAIES DONNÉES ACLED À LA PLACE
+===========================================================================
+
+    1. Créer un compte gratuit sur https://acleddata.com/data-export-tool/
+    2. Télécharger un export CSV (ex : Africa, Middle East, dernière année).
+    3. Le placer dans data/acled.csv.
+    4. Le data_loader.py le détectera automatiquement et l'utilisera en
+       priorité sur le sample synthétique.
 """
 
 from __future__ import annotations

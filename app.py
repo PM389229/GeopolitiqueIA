@@ -1,15 +1,56 @@
 """
 Dashboard Streamlit — Détection d'anomalies géopolitiques.
 
-Lancement :
+===========================================================================
+VUE D'ENSEMBLE
+===========================================================================
+
+Ce fichier est l'INTERFACE UTILISATEUR du projet. C'est le seul fichier
+qui parle de boutons, de sliders, de pages web. Toute la logique métier
+(chargement, détection, visu) vit dans `src/` — `app.py` ne fait que
+les orchestrer et les afficher.
+
+Pourquoi cette séparation est importante :
+    - Tu peux changer complètement le dashboard (passer à Dash, à Flask, à
+      un script CLI…) sans toucher au reste du code.
+    - Tu peux tester `src/` indépendamment, sans lancer Streamlit.
+    - C'est une bonne pratique professionnelle (séparation logique métier
+      / interface).
+
+===========================================================================
+LANCEMENT
+===========================================================================
+
     streamlit run app.py
 
-Le dashboard permet à l'utilisateur de :
-    - Filtrer par pays et par période
-    - Choisir la méthode de détection (Z-score, Isolation Forest, ou les deux)
-    - Visualiser la timeline avec anomalies surlignées
-    - Voir une carte interactive des événements
-    - Consulter la liste des épisodes anormaux détectés
+Streamlit ouvre automatiquement http://localhost:8501 dans le navigateur.
+
+===========================================================================
+COMMENT STREAMLIT FONCTIONNE (RAPPEL)
+===========================================================================
+
+Streamlit re-exécute le script Python en entier à CHAQUE interaction
+utilisateur (changement de slider, clic, etc.). C'est pour ça qu'on
+utilise @st.cache_data sur les fonctions coûteuses (chargement,
+détection) : sans ça, on rechargerait le CSV et on ré-entraînerait le
+modèle à chaque clic — c'est lent.
+
+Avec @st.cache_data : si les arguments n'ont pas changé, Streamlit
+renvoie le résultat précédent depuis un cache interne. Magique.
+
+===========================================================================
+STRUCTURE DE LA PAGE
+===========================================================================
+
+1. Header        : titre + sous-titre explicatif.
+2. Sidebar       : tous les paramètres (méthode, seuils).
+3. KPIs (4)      : événements totaux, pays, période, jours flagués.
+4. Tabs (4)      :
+       a. Vue d'ensemble   — top countries, heatmap, distribution types.
+       b. Focus pays       — timeline interactive d'un pays au choix.
+       c. Carte            — scatter geo monde.
+       d. Épisodes         — tableau des épisodes anormaux.
+5. Footer        : caption discrète.
 """
 
 from __future__ import annotations
