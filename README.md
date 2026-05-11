@@ -1,203 +1,288 @@
 # Geopolitical Anomaly Detector
 
-Détection automatique d'**escalades inhabituelles** dans l'activité événementielle de pays en conflit, à partir de données type [ACLED](https://acleddata.com/).
-
-L'idée : appliquer la même logique qu'un système de **détection de pannes industrielles** (apprendre le comportement normal d'un capteur, alerter quand il dévie) à des séries temporelles géopolitiques. Quand un pays passe brutalement de 10 à 50 événements/jour, c'est un signal — exactement comme un capteur qui passe de 60 °C à 95 °C.
+> **En une phrase** : un programme qui surveille les événements de conflit dans plusieurs pays et **alerte automatiquement quand quelque chose d'anormal se passe** — par exemple, quand un pays passe brutalement de 10 à 50 événements violents par jour.
 
 ![Timeline Sudan](reports/figures/timeline_sudan.png)
 
-*Détection automatique de l'escalade au Soudan en avril 2023.*
+*Exemple : le programme détecte automatiquement l'escalade au Soudan en avril 2023 (les points rouges sont les jours marqués comme anormaux).*
 
 ---
 
 ## Sommaire
 
-- [Stack](#stack)
-- [Fonctionnalités](#fonctionnalités)
+- [À quoi ça sert ?](#à-quoi-ça-sert-)
+- [Glossaire express](#glossaire-express)
+- [Comment ça marche, en clair](#comment-ça-marche-en-clair)
 - [Installation](#installation)
-- [Utilisation](#utilisation)
-- [Comment ça marche](#comment-ça-marche)
+- [Lancer le projet](#lancer-le-projet)
+- [Les données : sample synthétique vs ACLED réel](#les-données--sample-synthétique-vs-acled-réel)
 - [Structure du projet](#structure-du-projet)
-- [Données](#données)
-- [Personnalisation](#personnalisation)
-- [Pistes d'extension](#pistes-dextension)
+- [Stack technique](#stack-technique)
+- [Personnalisation des paramètres](#personnalisation-des-paramètres)
+- [Pistes d'amélioration](#pistes-damélioration)
+- [Licence](#licence)
 
 ---
 
-## Stack
+## À quoi ça sert ?
 
-| Catégorie       | Outils |
-|-----------------|--------|
-| Langage         | Python 3.10+ |
-| Data            | pandas, numpy |
-| ML              | scikit-learn (Isolation Forest) |
-| Viz statiques   | matplotlib, seaborn |
-| Viz interactives| plotly |
-| Dashboard       | Streamlit |
+Imagine un opérateur dans une centrale industrielle : il regarde des écrans avec des courbes de capteurs (température, pression, vibration...) et son rôle est de **réagir vite quand une courbe sort de sa zone normale**. C'est de la *détection d'anomalies*.
 
-## Fonctionnalités
+Ce projet applique exactement la même logique, mais sur des données **géopolitiques** : au lieu de capteurs physiques, on observe des séries temporelles d'événements de conflit (combats, manifestations, attaques) par pays. Le programme apprend ce qui est "normal" pour chaque pays, puis lève une alerte quand l'activité devient anormalement élevée.
 
-- Détection d'anomalies par **deux méthodes complémentaires** (Z-score glissant + Isolation Forest), avec mode "consensus".
-- **Dashboard Streamlit** avec 4 onglets : vue d'ensemble, focus pays, carte mondiale, liste des épisodes anormaux.
-- **Carte interactive** (plotly) géolocalisant les événements, filtrable par fatalités ou par année.
-- **Heatmap** pays × mois pour voir d'un coup d'œil les périodes de tension.
-- **Sample synthétique** de 77 000 événements généré automatiquement, pour que le projet tourne sans télécharger de données.
-- **Compatible ACLED réel** : déposer un export CSV dans `data/acled.csv` et le projet bascule dessus automatiquement.
+Pourquoi c'est intéressant ? Parce que **les techniques sont les mêmes** dans les deux cas : c'est ce qu'on appelle de la *maintenance prédictive* en industrie, et de l'*early warning* en relations internationales. Le code, lui, ne fait pas la différence.
+
+### Ce que le programme te donne
+
+1. **Un dashboard interactif** (Streamlit) où tu peux choisir un pays, une période, des paramètres de détection, et voir en temps réel quels jours sont marqués comme anormaux.
+2. **Une carte mondiale** des événements, colorée selon leur gravité.
+3. **Une liste d'épisodes** : quand plusieurs jours anormaux se suivent, ils sont regroupés en un seul "épisode" (par exemple, une offensive militaire qui dure 3 semaines = 1 épisode).
+4. **Des graphiques exportables** au format image, prêts à mettre dans un rapport.
+
+---
+
+## Glossaire express
+
+Termes utilisés dans le projet, expliqués simplement :
+
+| Terme | Explication |
+|-------|-------------|
+| **ACLED** | *Armed Conflict Location & Event Data*. Un projet de recherche international qui catalogue tous les événements de conflit dans le monde (combats, attentats, manifestations, etc.) avec leur date, lieu, et nombre de victimes. C'est la base de données de référence pour ce type d'analyse. |
+| **Série temporelle** | Une suite de mesures dans le temps. Exemple : "le nombre d'événements par jour au Soudan, sur 2 ans". |
+| **Anomalie** | Un point qui s'écarte fortement du comportement habituel. Concrètement : un jour avec beaucoup plus (ou beaucoup moins) d'événements que d'habitude. |
+| **Épisode anormal** | Plusieurs jours anormaux qui se suivent sans interruption. On les regroupe pour donner une vue plus lisible : au lieu de "10 jours anormaux entre le 15 et le 25 avril", on parle d'**un épisode** du 15 au 25 avril. C'est ce que voit un opérateur dans un dashboard de monitoring : pas une liste de points isolés mais des "incidents" cohérents. |
+| **Z-score** | Une mesure statistique qui dit "à combien d'écarts-types on est de la moyenne". Si Z = 3, ça veut dire qu'on est très loin de la normale (statistiquement, ça arrive moins de 1 fois sur 100). |
+| **Isolation Forest** | Un algorithme de machine learning qui détecte les anomalies en cherchant les points "faciles à isoler du reste". Utilisé partout en industrie pour la détection de pannes ou de fraude. |
+| **Apprentissage non-supervisé** | Le modèle apprend à partir des données **sans qu'on lui dise à l'avance** ce qui est normal ou anormal. Il fait ce constat tout seul. C'est utile parce qu'on n'a pas toujours d'historique étiqueté. |
+| **Streamlit** | Un outil Python qui transforme un script en site web interactif en quelques lignes. Pratique pour créer des dashboards. |
+| **Dashboard** | Une interface visuelle qui rassemble plusieurs graphiques et indicateurs sur une même page. |
+
+---
+
+## Comment ça marche, en clair
+
+Le programme suit 4 étapes, à chaque fois qu'on le lance :
+
+### Étape 1 — On charge et on agrège les données
+
+On prend les événements bruts (chaque ligne = 1 événement avec sa date, son pays, son type, etc.) et on les **agrège par jour et par pays**. Ça donne une série temporelle simple : "combien d'événements par jour, dans chaque pays". C'est le format qu'aime l'algorithme.
+
+### Étape 2 — On applique deux détecteurs en parallèle
+
+**Détecteur A — le Z-score glissant** (statistique classique).
+Pour chaque jour, on regarde les **30 jours précédents**, on calcule la moyenne et l'écart-type, et on demande "le jour d'aujourd'hui est-il loin de cette normale ?". Si oui (Z > 2.5), on marque ce jour comme anormal. C'est simple, lisible, robuste.
+
+**Détecteur B — l'Isolation Forest** (machine learning).
+On construit pour chaque jour un petit "profil" composé de plusieurs nombres : la valeur du jour, la moyenne mobile sur 7 jours, sur 30 jours, la variation par rapport à la veille, etc. Puis un Isolation Forest est entraîné pour repérer les profils qui sortent du lot. C'est plus subtil que le Z-score parce que ça regarde **plusieurs dimensions à la fois**.
+
+### Étape 3 — On combine les deux
+
+Un jour est considéré comme anormal si **au moins une des deux méthodes** lève le drapeau. Cette logique de "consensus mou" donne un bon équilibre : on rate moins d'événements importants, sans pour autant crier au loup à chaque petit pic.
+
+### Étape 4 — On regroupe en épisodes
+
+Au lieu d'afficher une liste brute de jours anormaux ("3 mai, 4 mai, 5 mai, 8 mai..."), on regroupe les **jours consécutifs** en un seul épisode ("du 3 au 5 mai" + "le 8 mai"). C'est plus lisible, et ça correspond mieux à la réalité : une crise géopolitique, c'est rarement un seul jour, c'est une **séquence**.
+
+---
 
 ## Installation
 
 ### Pré-requis
-- Python 3.10 ou supérieur
-- pip
-- (Recommandé) un environnement virtuel
+- **Python 3.10 ou plus récent**. Vérifier avec : `python --version`
+- **pip** (installé avec Python par défaut)
+- (Recommandé) un environnement virtuel pour ne pas polluer ton Python global
 
 ### Étapes
 
 ```bash
 # 1. Cloner le projet
-git clone https://github.com/<votre-username>/geopolitical-anomaly-detector.git
-cd geopolitical-anomaly-detector
+git clone https://github.com/PM389229/GeopolitiqueIA.git
+cd GeopolitiqueIA
 
 # 2. Créer et activer un environnement virtuel
 python -m venv .venv
+```
 
-# Sur macOS / Linux
+Puis activer le venv selon ton système :
+
+```bash
+# macOS / Linux
 source .venv/bin/activate
+```
 
-# Sur Windows (PowerShell)
-.venv\Scripts\Activate.ps1
+```powershell
+# Windows PowerShell
+.venv\Scripts\Activate
+```
 
-# Sur Windows (cmd)
+```cmd
+:: Windows cmd
 .venv\Scripts\activate.bat
+```
 
-# 3. Installer les dépendances
+Enfin, installer les dépendances :
+
+```bash
 pip install -r requirements.txt
 ```
 
-> **Note Windows** : si PowerShell refuse d'activer le venv (« execution of scripts is disabled »), lancer une fois `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` puis réessayer.
+> **Note Windows / PowerShell** : si l'activation est refusée avec un message du type *"execution of scripts is disabled on this system"*, lancer une fois (en admin) :
+> ```powershell
+> Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+> ```
 
-## Utilisation
+---
 
-Deux façons de lancer le projet :
+## Lancer le projet
 
-### 1. Démo en ligne de commande (rapide)
+Deux modes au choix :
+
+### Mode 1 — Démo en ligne de commande (le plus rapide)
 
 ```bash
 python demo.py
 ```
 
-Cela charge les données, lance la détection, affiche les épisodes anormaux dans le terminal et exporte les figures statiques dans `reports/figures/`.
+Le programme charge les données, lance les deux détecteurs, affiche les épisodes anormaux dans la console et sauvegarde les graphiques dans `reports/figures/`. C'est utile pour vérifier que tout marche, ou pour générer des images à coller dans un rapport.
 
-### 2. Dashboard interactif
+### Mode 2 — Dashboard interactif (le plus parlant)
 
 ```bash
 streamlit run app.py
 ```
 
-Le dashboard s'ouvre sur http://localhost:8501. Tu peux y :
-- Modifier les paramètres de détection (méthode, seuils) via la sidebar
-- Filtrer par pays
-- Explorer la carte mondiale
-- Consulter la liste des épisodes anormaux détectés
+Streamlit ouvre automatiquement http://localhost:8501 dans ton navigateur. Tu peux :
+- Choisir la **méthode de détection** (Z-score, Isolation Forest, ou combinaison) dans la sidebar gauche.
+- Régler les **seuils** avec des sliders pour voir leur impact en temps réel.
+- Filtrer par **pays**.
+- Explorer une **carte mondiale** des événements.
+- Consulter la **liste des épisodes anormaux** sous forme de tableau.
 
-## Comment ça marche
+Pour arrêter le dashboard : `Ctrl + C` dans le terminal.
 
-### Étape 1 — Agrégation
-Les événements bruts (1 ligne = 1 événement) sont agrégés en **séries temporelles quotidiennes** par pays : pour chaque pays et chaque jour, on compte le nombre d'événements et la somme des fatalités.
+---
 
-### Étape 2 — Détection d'anomalies (deux méthodes en parallèle)
+## Les données : sample synthétique vs ACLED réel
 
-**A. Z-score glissant** *(statistique, simple, interprétable)*
-Pour chaque jour, on compare l'activité observée à la moyenne et l'écart-type des **30 jours précédents**. Si `|Z| > 2.5`, le jour est marqué anormal. Avantage : facile à expliquer, robuste aux changements de régime sur le long terme.
+### Par défaut : un sample synthétique de 77 000 événements
 
-**B. Isolation Forest** *(ML non-supervisé)*
-On construit pour chaque pays des **features temporelles** :
-- valeur courante
-- moyennes mobiles 7j et 30j
-- delta j-1 (vitesse de variation)
-- écart à la moyenne 30j
+Le projet **fonctionne immédiatement après installation**, sans avoir à télécharger quoi que ce soit. Un script (`src/generate_sample_data.py`) génère un dataset synthétique de ~77 000 événements répartis sur **12 pays** et **2 ans** (2023-2024). Il imite le format ACLED réel et **inclut volontairement des anomalies injectées** (des "fausses crises" connues) pour que l'algorithme ait quelque chose à détecter.
 
-Puis un Isolation Forest est entraîné par pays avec un taux de contamination de 3 %. Avantage : capture des patterns multivariés que le Z-score rate.
+C'est utile pour :
+- Tester le projet sans inscription
+- Comprendre comment il fonctionne avec des cas connus
+- Faire une démo à un recruteur ou un prof sans dépendre d'une API externe
 
-### Étape 3 — Consensus
-Un jour est marqué anormal si **au moins une des deux méthodes** lève un drapeau. Cela donne un bon compromis rappel / précision.
+### Pour aller plus loin : utiliser de vraies données ACLED
 
-### Étape 4 — Regroupement en épisodes
-Les jours anormaux contigus sont regroupés en **épisodes** lisibles (date début, date fin, pic, total) — utile pour lire un dashboard comme un opérateur en salle de contrôle.
+ACLED (Armed Conflict Location & Event Data Project) est un projet de recherche universitaire qui catalogue les événements de conflit dans le monde entier. Leur base est utilisée par des chercheurs, des ONG, des journalistes, et des institutions internationales (ONU, Banque Mondiale...).
+
+#### Comment obtenir l'accès aux données ACLED
+
+L'accès aux données ACLED est **gratuit pour un usage non commercial** (recherche, étude, journalisme, ONG, projets personnels), mais nécessite une inscription. Voici la procédure :
+
+1. Aller sur [acleddata.com/data-export-tool/](https://acleddata.com/data-export-tool/).
+2. Créer un compte gratuit. Le formulaire demande :
+   - Ton nom et email
+   - Une **affiliation** : tu peux mettre `Étudiant`, `Particulier` ou le nom de ton école (peu importe, ils sont permissifs pour un usage perso/académique)
+   - Le **but de ton utilisation** : tu peux écrire quelque chose comme *"Personal data science project on conflict event time series"*
+3. Une fois validé (souvent quelques heures à 1 jour), tu peux télécharger des exports CSV en filtrant par région, pays, période.
+4. Renomme le fichier téléchargé en **`acled.csv`** et place-le dans le dossier `data/` du projet.
+
+Le `data_loader.py` détecte automatiquement la présence du fichier et l'utilise en priorité sur le sample synthétique. **Aucune autre modification du code n'est nécessaire**.
+
+#### Format de fichier attendu
+
+Les colonnes minimales que le projet attend (toutes présentes dans un export ACLED standard) :
+- `event_id_cnty` : identifiant unique de l'événement
+- `event_date` : date de l'événement
+- `country` : pays
+- `event_type` : type d'événement (combat, manifestation, etc.)
+- `fatalities` : nombre de victimes
+- `latitude`, `longitude` : géolocalisation
+
+---
 
 ## Structure du projet
 
 ```
-geopolitical-anomaly-detector/
-├── README.md
-├── requirements.txt
-├── .gitignore
-├── app.py                          # dashboard Streamlit
-├── demo.py                         # pipeline complet en CLI
+GeopolitiqueIA/
+├── README.md                       # ce fichier
+├── requirements.txt                # liste des librairies Python à installer
+├── .gitignore                      # fichiers à exclure de git
+├── app.py                          # le dashboard Streamlit
+├── demo.py                         # pipeline complet en ligne de commande
 ├── data/
-│   └── sample_acled.csv            # dataset synthétique (généré au besoin)
+│   └── sample_acled.csv            # le dataset synthétique (généré au besoin)
 ├── src/
 │   ├── __init__.py
-│   ├── data_loader.py              # chargement ACLED + agrégations
-│   ├── generate_sample_data.py     # génération du sample synthétique
-│   ├── anomaly_detection.py        # Z-score + Isolation Forest
-│   └── visualization.py            # mpl + seaborn + plotly
+│   ├── data_loader.py              # chargement des données + agrégations
+│   ├── generate_sample_data.py     # génère le sample synthétique
+│   ├── anomaly_detection.py        # les algos Z-score + Isolation Forest
+│   └── visualization.py            # les fonctions graphiques (mpl + seaborn + plotly)
 └── reports/
-    └── figures/                    # figures statiques exportées
+    └── figures/                    # graphiques exportés au format PNG
 ```
 
-## Données
+Chaque fichier `.py` est commenté pour expliquer ce qu'il fait — un dev peut l'ouvrir et comprendre en moins d'une minute.
 
-### Sample synthétique
+---
 
-Le projet inclut un générateur de données synthétiques qui produit ~77 000 événements sur 12 pays et 2 ans, **avec des anomalies volontairement injectées** (pour avoir quelque chose à détecter). Il se génère automatiquement la première fois qu'on lance le projet.
+## Stack technique
 
-Pour le régénérer manuellement :
+| Catégorie | Outil | Pourquoi celui-là |
+|-----------|-------|-------------------|
+| Langage | **Python 3.10+** | Standard de l'industrie pour la data science |
+| Manipulation de données | **pandas, numpy** | Indispensables pour les séries temporelles |
+| Machine learning | **scikit-learn** | Pour l'Isolation Forest |
+| Visualisations statiques | **matplotlib, seaborn** | Graphiques propres pour rapports / impressions |
+| Visualisations interactives | **plotly** | Cartes et timelines avec zoom et hover |
+| Interface web | **Streamlit** | Transforme un script Python en dashboard en 50 lignes |
 
-```bash
-python -m src.generate_sample_data
-```
+---
 
-### Vraies données ACLED
+## Personnalisation des paramètres
 
-Pour utiliser les vraies données :
-
-1. Créer un compte gratuit sur [acleddata.com](https://acleddata.com/).
-2. Télécharger un export CSV (par région ou pays, sur la période voulue).
-3. Renommer le fichier en `acled.csv` et le placer dans `data/`.
-
-Le `data_loader.py` détecte automatiquement la présence du fichier et l'utilise en priorité sur le sample synthétique. Le code attend les colonnes ACLED standard (`event_id_cnty`, `event_date`, `country`, `event_type`, `fatalities`, `latitude`, `longitude`).
-
-## Personnalisation
-
-Tous les paramètres de détection sont exposés dans la sidebar Streamlit, mais peuvent aussi être modifiés en code :
+Tous les paramètres importants sont accessibles dans la sidebar du dashboard, mais tu peux aussi les changer en code :
 
 ```python
-from src.anomaly_detection import detect_all
 from src.data_loader import load_events, aggregate_daily
+from src.anomaly_detection import detect_all
 
 df = load_events()
 daily = aggregate_daily(df)
 
 detected = detect_all(
     daily,
-    z_window=30,        # taille de la fenêtre du z-score (jours)
-    z_threshold=2.5,    # seuil au-delà duquel on flague
+    z_window=30,        # taille de la fenêtre du Z-score (en jours)
+    z_threshold=2.5,    # à partir de quel Z-score on flague (plus haut = moins d'alertes)
     contamination=0.03, # proportion attendue d'anomalies (Isolation Forest)
 )
 ```
 
-## Pistes d'extension
+**Comment régler ces paramètres ?**
+- `z_threshold = 2.0` : très sensible (beaucoup d'alertes, certaines fausses).
+- `z_threshold = 2.5` : équilibre par défaut.
+- `z_threshold = 3.5` : très restrictif (seulement les pics extrêmes).
 
-- **NLP** sur les descriptions textuelles ACLED (sentiment, embeddings d'événements).
-- **Autoencoder** (Keras / PyTorch) pour comparer avec un modèle deep learning.
-- **Forecasting** des séries (Prophet, LSTM) pour prédire l'activité à H+7j.
-- **Clustering** de pays par profil temporel (k-means sur les patterns).
-- **Déploiement** sur Streamlit Cloud pour avoir une démo publique.
+`contamination` suit la même logique : 0.01 = très restrictif, 0.05 = plus large.
+
+---
+
+## Pistes d'amélioration
+
+Idées pour aller plus loin (et qui peuvent faire l'objet d'extensions futures) :
+- **NLP** sur les descriptions textuelles ACLED : analyse de sentiment, embeddings d'événements pour clustering thématique.
+- **Réseau de neurones (autoencoder)** pour comparer avec un modèle deep learning.
+- **Forecasting** des séries (Prophet, LSTM) pour prédire l'activité à 7 jours.
+- **Clustering** de pays par profil d'activité similaire (k-means, DBSCAN).
+- **Intégration temps réel** : auto-refresh des données via l'API ACLED.
+
+---
 
 ## Licence
 
-MIT — utiliser librement.
+MIT — utilisation libre, y compris commerciale, à condition de mentionner l'auteur.
 
 ---
 
