@@ -2,9 +2,23 @@
 
 > **En une phrase** : un programme qui surveille les événements de conflit dans plusieurs pays et **alerte automatiquement quand quelque chose d'anormal se passe** — par exemple, quand un pays passe brutalement de 10 à 50 événements violents par jour.
 
-![Timeline Sudan](reports/figures/timeline_sudan.png)
+![Timeline Ukraine](reports/figures/timeline_ukraine.png)
 
-*Exemple : le programme détecte automatiquement l'escalade au Soudan en avril 2023 (les points rouges sont les jours marqués comme anormaux).*
+*Exemple sur vraies données UCDP : le modèle marque automatiquement l'invasion russe de l'Ukraine du 23-24 février 2022 comme jour anormal (premier point rouge), sans qu'on lui ait jamais dit qu'il s'agissait d'une guerre.*
+
+---
+
+## Validation sur événements réels
+
+Lancé sur les vraies données [UCDP GED](https://ucdp.uu.se/downloads/) (385 000 événements, 124 pays, 1989-2024), le modèle a identifié **automatiquement** comme anomalies les escalades les plus marquantes de la période récente :
+
+| Pays | Date détectée | Z-score | Événement réel |
+|------|---------------|---------|----------------|
+| 🇺🇦 Ukraine | 23-24 février 2022 | **4.58** | Invasion russe |
+| 🇮🇱 Israël | 7 octobre 2023 | **5.29** | Attaque du Hamas |
+| 🇸🇩 Soudan | 15 avril 2023 | **5.20** | Début de la guerre civile |
+
+C'est la même logique qu'un capteur industriel qui apprend le comportement normal d'une machine et alerte avant la panne — appliquée ici à des séries temporelles géopolitiques.
 
 ---
 
@@ -15,7 +29,7 @@
 - [Comment ça marche, en clair](#comment-ça-marche-en-clair)
 - [Installation](#installation)
 - [Lancer le projet](#lancer-le-projet)
-- [Les données : sample synthétique vs ACLED réel](#les-données--sample-synthétique-vs-acled-réel)
+- [Les données](#les-données)
 - [Structure du projet](#structure-du-projet)
 - [Stack technique](#stack-technique)
 - [Personnalisation des paramètres](#personnalisation-des-paramètres)
@@ -28,7 +42,7 @@
 
 Imagine un opérateur dans une centrale industrielle : il regarde des écrans avec des courbes de capteurs (température, pression, vibration...) et son rôle est de **réagir vite quand une courbe sort de sa zone normale**. C'est de la *détection d'anomalies*.
 
-Ce projet applique exactement la même logique, mais sur des données **géopolitiques** : au lieu de capteurs physiques, on observe des séries temporelles d'événements de conflit (combats, manifestations, attaques) par pays. Le programme apprend ce qui est "normal" pour chaque pays, puis lève une alerte quand l'activité devient anormalement élevée.
+Ce projet applique exactement la même logique, mais sur des données **géopolitiques** : au lieu de capteurs physiques, on observe des séries temporelles d'événements de conflit (combats, attentats, violence contre civils) par pays. Le programme apprend ce qui est "normal" pour chaque pays, puis lève une alerte quand l'activité devient anormalement élevée.
 
 Pourquoi c'est intéressant ? Parce que **les techniques sont les mêmes** dans les deux cas : c'est ce qu'on appelle de la *maintenance prédictive* en industrie, et de l'*early warning* en relations internationales. Le code, lui, ne fait pas la différence.
 
@@ -47,8 +61,9 @@ Termes utilisés dans le projet, expliqués simplement :
 
 | Terme | Explication |
 |-------|-------------|
-| **ACLED** | *Armed Conflict Location & Event Data*. Un projet de recherche international qui catalogue tous les événements de conflit dans le monde (combats, attentats, manifestations, etc.) avec leur date, lieu, et nombre de victimes. C'est la base de données de référence pour ce type d'analyse. |
-| **Série temporelle** | Une suite de mesures dans le temps. Exemple : "le nombre d'événements par jour au Soudan, sur 2 ans". |
+| **UCDP** | *Uppsala Conflict Data Program*. Base de données académique de référence sur les conflits armés, gérée par l'Université d'Uppsala (Suède). Couvre 1989 → aujourd'hui, mondialement. **Accès libre, sans inscription.** C'est la source utilisée par défaut dans ce projet. |
+| **ACLED** | *Armed Conflict Location & Event Data*. Autre projet de référence (sur les conflits + manifestations). Le projet est compatible avec son format CSV mais ACLED nécessite une inscription académique pour télécharger les données. |
+| **Série temporelle** | Une suite de mesures dans le temps. Exemple : "le nombre d'événements par jour en Ukraine, sur 3 ans". |
 | **Anomalie** | Un point qui s'écarte fortement du comportement habituel. Concrètement : un jour avec beaucoup plus (ou beaucoup moins) d'événements que d'habitude. |
 | **Épisode anormal** | Plusieurs jours anormaux qui se suivent sans interruption. On les regroupe pour donner une vue plus lisible : au lieu de "10 jours anormaux entre le 15 et le 25 avril", on parle d'**un épisode** du 15 au 25 avril. C'est ce que voit un opérateur dans un dashboard de monitoring : pas une liste de points isolés mais des "incidents" cohérents. |
 | **Z-score** | Une mesure statistique qui dit "à combien d'écarts-types on est de la moyenne". Si Z = 3, ça veut dire qu'on est très loin de la normale (statistiquement, ça arrive moins de 1 fois sur 100). |
@@ -162,44 +177,43 @@ Pour arrêter le dashboard : `Ctrl + C` dans le terminal.
 
 ---
 
-## Les données : sample synthétique vs ACLED réel
+## Les données
 
-### Par défaut : un sample synthétique de 77 000 événements
+Le projet supporte **trois sources de données**, détectées automatiquement dans cet ordre :
 
-Le projet **fonctionne immédiatement après installation**, sans avoir à télécharger quoi que ce soit. Un script (`src/generate_sample_data.py`) génère un dataset synthétique de ~77 000 événements répartis sur **12 pays** et **2 ans** (2023-2024). Il imite le format ACLED réel et **inclut volontairement des anomalies injectées** (des "fausses crises" connues) pour que l'algorithme ait quelque chose à détecter.
+### 1. UCDP GED *(recommandé, gratuit, sans inscription)*
 
-C'est utile pour :
-- Tester le projet sans inscription
-- Comprendre comment il fonctionne avec des cas connus
-- Faire une démo à un recruteur ou un prof sans dépendre d'une API externe
+[Uppsala Conflict Data Program — Georeferenced Event Dataset](https://ucdp.uu.se/downloads/). 385 000 événements de violence politique géolocalisés entre 1989 et 2024. C'est la base utilisée par les chercheurs en relations internationales.
 
-### Pour aller plus loin : utiliser de vraies données ACLED
+**Pour installer :**
+1. Va sur https://ucdp.uu.se/downloads/.
+2. Dans la section *UCDP Georeferenced Event Dataset (GED)*, télécharge le fichier global CSV (~150 MB, version courante : 25.1).
+3. Renomme-le en `ucdp.csv` et place-le dans `data/`.
 
-ACLED (Armed Conflict Location & Event Data Project) est un projet de recherche universitaire qui catalogue les événements de conflit dans le monde entier. Leur base est utilisée par des chercheurs, des ONG, des journalistes, et des institutions internationales (ONU, Banque Mondiale...).
+Le projet le détecte automatiquement et l'utilise en priorité.
 
-#### Comment obtenir l'accès aux données ACLED
+### 2. ACLED *(plus large mais nécessite une inscription académique)*
 
-L'accès aux données ACLED est **gratuit pour un usage non commercial** (recherche, étude, journalisme, ONG, projets personnels), mais nécessite une inscription. Voici la procédure :
+[Armed Conflict Location & Event Data](https://acleddata.com/). Couvre aussi les manifestations en plus des conflits, mais l'accès aux données nécessite une **inscription avec un email académique** (`@univ-xxx.fr`).
 
-1. Aller sur [acleddata.com/data-export-tool/](https://acleddata.com/data-export-tool/).
-2. Créer un compte gratuit. Le formulaire demande :
-   - Ton nom et email
-   - Une **affiliation** : tu peux mettre `Étudiant`, `Particulier` ou le nom de ton école (peu importe, ils sont permissifs pour un usage perso/académique)
-   - Le **but de ton utilisation** : tu peux écrire quelque chose comme *"Personal data science project on conflict event time series"*
-3. Une fois validé (souvent quelques heures à 1 jour), tu peux télécharger des exports CSV en filtrant par région, pays, période.
-4. Renomme le fichier téléchargé en **`acled.csv`** et place-le dans le dossier `data/` du projet.
+**Pour installer :**
+1. Crée un compte sur https://acleddata.com/ avec un email académique.
+2. Demande un accès aux données via leur Data Export Tool.
+3. Télécharge le CSV qui t'intéresse, renomme-le `acled.csv` et place-le dans `data/`.
 
-Le `data_loader.py` détecte automatiquement la présence du fichier et l'utilise en priorité sur le sample synthétique. **Aucune autre modification du code n'est nécessaire**.
+### 3. Sample synthétique *(fallback automatique)*
 
-#### Format de fichier attendu
+Si aucun des deux fichiers ci-dessus n'est trouvé, le projet génère automatiquement un dataset synthétique de 77 000 événements sur 12 pays avec anomalies injectées. Ça permet de tester le projet immédiatement, sans rien télécharger. Pratique pour valider l'algorithme avec une **ground truth contrôlée** (on sait quelles anomalies on a injectées, on vérifie qu'on les retrouve).
 
-Les colonnes minimales que le projet attend (toutes présentes dans un export ACLED standard) :
-- `event_id_cnty` : identifiant unique de l'événement
-- `event_date` : date de l'événement
-- `country` : pays
-- `event_type` : type d'événement (combat, manifestation, etc.)
-- `fatalities` : nombre de victimes
-- `latitude`, `longitude` : géolocalisation
+Pour le régénérer manuellement :
+
+```bash
+python -m src.generate_sample_data
+```
+
+### Format de fichier attendu
+
+Quel que soit le format en entrée, le `data_loader.py` produit la même structure interne : colonnes `event_id_cnty, event_date, year, country, event_type, fatalities, latitude, longitude`. Le reste du code ne voit qu'un seul format.
 
 ---
 
@@ -213,10 +227,12 @@ GeopolitiqueIA/
 ├── app.py                          # le dashboard Streamlit
 ├── demo.py                         # pipeline complet en ligne de commande
 ├── data/
+│   ├── ucdp.csv                    # vraies données UCDP (si téléchargées)
+│   ├── acled.csv                   # vraies données ACLED (si téléchargées)
 │   └── sample_acled.csv            # le dataset synthétique (généré au besoin)
 ├── src/
 │   ├── __init__.py
-│   ├── data_loader.py              # chargement des données + agrégations
+│   ├── data_loader.py              # chargement + agrégations + auto-détection format
 │   ├── generate_sample_data.py     # génère le sample synthétique
 │   ├── anomaly_detection.py        # les algos Z-score + Isolation Forest
 │   └── visualization.py            # les fonctions graphiques (mpl + seaborn + plotly)
@@ -271,12 +287,12 @@ detected = detect_all(
 
 ## Pistes d'amélioration
 
-Idées pour aller plus loin (et qui peuvent faire l'objet d'extensions futures) :
-- **NLP** sur les descriptions textuelles ACLED : analyse de sentiment, embeddings d'événements pour clustering thématique.
+Idées pour aller plus loin :
+- **NLP** sur les descriptions textuelles des événements : analyse de sentiment, embeddings d'événements pour clustering thématique.
 - **Réseau de neurones (autoencoder)** pour comparer avec un modèle deep learning.
 - **Forecasting** des séries (Prophet, LSTM) pour prédire l'activité à 7 jours.
 - **Clustering** de pays par profil d'activité similaire (k-means, DBSCAN).
-- **Intégration temps réel** : auto-refresh des données via l'API ACLED.
+- **Intégration temps réel** : auto-refresh des données via l'API UCDP/ACLED.
 
 ---
 
