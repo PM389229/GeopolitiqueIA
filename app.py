@@ -71,6 +71,8 @@ from src.visualization import (
     plot_top_countries_bar,
     plot_country_month_heatmap,
     plot_event_type_distribution,
+    plot_forecast,
+    plot_backtest,
 )
 
 
@@ -104,6 +106,23 @@ def _detect(daily: pd.DataFrame, method: str, z_threshold: float, contamination:
     return detect_all(
         daily, z_threshold=z_threshold, contamination=contamination,
     )
+
+
+@st.cache_data(show_spinner="Entraînement Prophet…")
+def _forecast(daily: pd.DataFrame, country: str, horizon_days: int):
+    """Cache du forecast Prophet par (pays, horizon). Prophet est lent
+    (~5-15 sec par pays) donc on cache agressivement."""
+    from src.forecasting import forecast_country, assess_escalation_risk
+    fc = forecast_country(daily, country, horizon_days=horizon_days)
+    risk = assess_escalation_risk(daily, fc, country)
+    return fc, risk
+
+
+@st.cache_data(show_spinner="Backtest Prophet (peut prendre 10 sec)…")
+def _backtest(daily: pd.DataFrame, country: str, test_days: int):
+    """Cache du backtest Prophet par (pays, test_days)."""
+    from src.forecasting import backtest_country
+    return backtest_country(daily, country, test_days=test_days)
 
 
 # --------------------------------------------------------------------------- #
@@ -145,8 +164,10 @@ with st.sidebar:
 
     st.markdown("---")
     st.caption(
-        "Données : sample synthétique imitant le format ACLED. Pour utiliser "
-        "de vraies données, déposer le CSV dans `data/acled.csv`."
+        "Sources de données supportées, par ordre de priorité :\n"
+        "1. `data/ucdp.csv` — UCDP GED (gratuit, sans inscription)\n"
+        "2. `data/acled.csv` — ACLED (email académique requis)\n"
+        "3. `data/sample_acled.csv` — sample synthétique (fallback)"
     )
 
 # --------------------------------------------------------------------------- #
@@ -171,8 +192,9 @@ col4.metric("Jours marqués anormaux", int(detected["is_anomaly"].fillna(False).
 # Tabs
 # --------------------------------------------------------------------------- #
 
-tab_overview, tab_country, tab_map, tab_episodes = st.tabs(
-    ["📊 Vue d'ensemble", "🔎 Focus pays", "🗺️ Carte", "🚨 Épisodes"]
+tab_overview, tab_country, tab_forecast, tab_map, tab_episodes = st.tabs(
+    ["📊 Vue d'ensemble", "🔎 Focus pays", "🔮 Prévision",
+     "🗺️ Carte", "🚨 Épisodes"]
 )
 
 # ---- Tab 1 : vue d'ensemble ---------------------------------------------- #
@@ -204,7 +226,110 @@ with tab_country:
     else:
         st.success(f"**{n_anom} jours anormaux** détectés pour {selected}.")
 
-# ---- Tab 3 : carte -------------------------------------------------------- #
+# ---- Tab 3 : forecast ----------------------------------------------------- #
+with tab_forecast:
+    st.subheader("Prévision d'activité — Prophet")
+    st.markdown(
+        "Modèle Prophet entraîné sur l'historique récent du pays. On prédit "
+        "le nombre d'événements par jour à venir, avec une **bande de "
+        "confiance** à 80 %. Un niveau de risque d'escalade est calculé en "
+        "comparant le pic prévu à la baseline récente."
+    )
+
+    data_end = df["event_date"].max().date()
+    st.info(
+        f"**Note importante** : la base UCDP s'arrête au **{data_end}**. "
+        f"La 'prévision' projette donc l'activité **à partir de cette date**, "
+        f"pas à partir d'aujourd'hui. Pour un usage opérationnel, le projet "
+        f"devrait être branché sur un flux de données continu (API ACLED "
+        f"hebdomadaire, ou re-téléchargement annuel d'UCDP)."
+    )
+
+    col_fc1, col_fc2 = st.columns([3, 1])
+    with col_fc1:
+        countries_fc = sorted(daily["country"].unique())
+        fc_country = st.selectbox(
+            "Pays à prévoir",
+            countries_fc,
+            index=countries_fc.index("Ukraine") if "Ukraine" in countries_fc else 0,
+            key="fc_country",
+        )
+    with col_fc2:
+        horizon = st.slider(
+            "Horizon (jours)", min_value=14, max_value=90, value=30, step=7,
+        )
+
+    try:
+        fc, risk = _forecast(daily, fc_country, horizon)
+    except Exception as exc:
+        st.error(
+            f"Impossible d'entraîner Prophet pour {fc_country} : {exc}. "
+            "Astuce : Prophet a besoin d'au moins quelques mois de données "
+            "non nulles. Essaie un pays plus actif."
+        )
+    else:
+        st.plotly_chart(plot_forecast(daily, fc, fc_country),
+                        use_container_width=True)
+
+        # Indicateur de risque visuel
+        color = {"low": "🟢", "medium": "🟠", "high": "🔴"}[risk.level]
+        st.markdown(
+            f"### {color} Niveau de risque d'escalade : **{risk.level.upper()}**"
+        )
+        st.caption(risk.reasoning)
+
+    # --- Validation du modèle par backtest --------------------------------
+    with st.expander(
+        "🔬 Valider le modèle sur des données connues (backtest)",
+        expanded=False,
+    ):
+        st.markdown(
+            "On entraîne Prophet uniquement sur les données **avant** une date "
+            "de coupure, puis on compare sa prévision aux vraies valeurs "
+            "**après** cette coupure (que le modèle n'a jamais vues). C'est la "
+            "méthode standard pour évaluer un modèle de forecasting : on "
+            "simule une prédiction du futur sur du *futur déjà connu*."
+        )
+        bt_days = st.slider(
+            "Période de test (jours)",
+            min_value=30, max_value=180, value=60, step=10,
+            help="Plus c'est long, plus la prévision est difficile.",
+        )
+
+        try:
+            bt = _backtest(daily, fc_country, bt_days)
+        except Exception as exc:
+            st.warning(f"Backtest impossible pour {fc_country} : {exc}")
+        else:
+            st.plotly_chart(
+                plot_backtest(daily, bt.compared, fc_country, bt.train_end),
+                use_container_width=True,
+            )
+
+            col1, col2, col3, col4 = st.columns(4)
+            col1.metric("RMSE", f"{bt.rmse:.2f}",
+                        help="Erreur quadratique moyenne (en évts/jour)")
+            col2.metric("MAE", f"{bt.mae:.2f}",
+                        help="Erreur absolue moyenne (en évts/jour)")
+            mape_txt = "N/A" if pd.isna(bt.mape) else f"{bt.mape:.1f} %"
+            col3.metric("MAPE", mape_txt,
+                        help="Erreur relative moyenne (NaN si baseline ≈ 0)")
+            target = int(bt.interval_width * 100)
+            col4.metric(
+                f"Couverture IC{target}",
+                f"{bt.coverage*100:.1f} %",
+                help=f"Fraction des vraies valeurs tombant dans l'IC nominal "
+                     f"de {target}%. Idéalement proche de {target}%.",
+            )
+
+            st.caption(
+                "**Lecture** : un MAE faible et une couverture proche de la "
+                "largeur nominale de l'IC indiquent un modèle bien calibré. "
+                "Un MAE élevé sur les pays en escalade brutale (Ukraine 2022) "
+                "est attendu — Prophet ne modélise pas les ruptures causales."
+            )
+
+# ---- Tab 4 : carte -------------------------------------------------------- #
 with tab_map:
     st.subheader("Géolocalisation des événements")
     color_by = st.radio(
@@ -214,7 +339,7 @@ with tab_map:
     )
     st.plotly_chart(plot_world_map(df, color_by=color_by), use_container_width=True)
 
-# ---- Tab 4 : épisodes ----------------------------------------------------- #
+# ---- Tab 5 : épisodes ----------------------------------------------------- #
 with tab_episodes:
     st.subheader("Liste des épisodes anormaux")
     st.markdown(

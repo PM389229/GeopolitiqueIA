@@ -6,3 +6,4 @@ seaborn>=0.12
 plotly>=5.17
 streamlit>=1.28
 statsmodels>=0.14
+prophet>=1.1

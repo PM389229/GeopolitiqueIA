@@ -98,6 +98,16 @@ Un jour est considéré comme anormal si **au moins une des deux méthodes** lè
 
 Au lieu d'afficher une liste brute de jours anormaux ("3 mai, 4 mai, 5 mai, 8 mai..."), on regroupe les **jours consécutifs** en un seul épisode ("du 3 au 5 mai" + "le 8 mai"). C'est plus lisible, et ça correspond mieux à la réalité : une crise géopolitique, c'est rarement un seul jour, c'est une **séquence**.
 
+### Étape 5 — On ajoute une couche prédictive (Prophet)
+
+La détection d'anomalies regarde le passé : *"ce jour-là était anormal"*. Pour passer en mode *early warning*, on ajoute un module de **prévision** :
+
+- Un modèle **Prophet** (open-source, par Meta) est entraîné sur les 2 dernières années d'activité du pays sélectionné.
+- Il prédit l'activité à venir sur 14 à 90 jours, **avec un intervalle de confiance** (par défaut 80 %).
+- On compare le pic prédit à la baseline récente (90 jours) : si l'écart en Z-score équivalent dépasse 2 → risque **medium**, dépasse 4 → risque **high**.
+
+C'est la même logique qu'un système de maintenance prédictive industrielle : on ne détecte pas seulement la panne quand elle arrive, on anticipe l'évolution probable pour pouvoir agir avant.
+
 ---
 
 ## Installation
@@ -235,6 +245,7 @@ GeopolitiqueIA/
 │   ├── data_loader.py              # chargement + agrégations + auto-détection format
 │   ├── generate_sample_data.py     # génère le sample synthétique
 │   ├── anomaly_detection.py        # les algos Z-score + Isolation Forest
+│   ├── forecasting.py              # Prophet : prédiction d'activité + évaluation du risque
 │   └── visualization.py            # les fonctions graphiques (mpl + seaborn + plotly)
 └── reports/
     └── figures/                    # graphiques exportés au format PNG
@@ -251,6 +262,7 @@ Chaque fichier `.py` est commenté pour expliquer ce qu'il fait — un dev peut 
 | Langage | **Python 3.10+** | Standard de l'industrie pour la data science |
 | Manipulation de données | **pandas, numpy** | Indispensables pour les séries temporelles |
 | Machine learning | **scikit-learn** | Pour l'Isolation Forest |
+| Forecasting | **Prophet** | Prévision de l'activité avec bandes de confiance, robuste aux trous de données |
 | Visualisations statiques | **matplotlib, seaborn** | Graphiques propres pour rapports / impressions |
 | Visualisations interactives | **plotly** | Cartes et timelines avec zoom et hover |
 | Interface web | **Streamlit** | Transforme un script Python en dashboard en 50 lignes |
@@ -289,10 +301,9 @@ detected = detect_all(
 
 Idées pour aller plus loin :
 - **NLP** sur les descriptions textuelles des événements : analyse de sentiment, embeddings d'événements pour clustering thématique.
-- **Réseau de neurones (autoencoder)** pour comparer avec un modèle deep learning.
-- **Forecasting** des séries (Prophet, LSTM) pour prédire l'activité à 7 jours.
+- **Réseau de neurones (autoencoder ou LSTM)** pour comparer avec une approche deep learning au-delà de Prophet.
 - **Clustering** de pays par profil d'activité similaire (k-means, DBSCAN).
-- **Intégration temps réel** : auto-refresh des données via l'API UCDP/ACLED.
+- **Intégration temps réel** : auto-refresh des données via l'API UCDP/ACLED + système d'alertes email/webhook quand le risque d'escalade dépasse un seuil.
 
 ---
 

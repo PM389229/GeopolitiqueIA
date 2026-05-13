@@ -204,7 +204,7 @@ def plot_world_map(
         lat="latitude",
         lon="longitude",
         color=color_by,
-        size=(sample["fatalities"] + 1).clip(upper=20),
+        size=(sample["fatalities"] + 1).clip(lower=3, upper=25),
         hover_data={
             "country": True,
             "event_type": True,
@@ -213,11 +213,30 @@ def plot_world_map(
             "latitude": False,
             "longitude": False,
         },
-        color_continuous_scale="OrRd",
+        # Plasma : bon contraste sur fond sombre ET clair.
+        color_continuous_scale="Plasma",
         projection="natural earth",
         title=f"Géolocalisation des événements — coloration par {color_by}",
+        opacity=0.7,
     )
-    fig.update_layout(margin=dict(l=0, r=0, t=40, b=0), height=550)
+    # Style de la projection : océans bleu nuit, terres grises foncées.
+    # Lisible aussi bien en thème clair qu'en thème sombre.
+    fig.update_geos(
+        showcountries=True,
+        countrycolor="#666",
+        showcoastlines=True,
+        coastlinecolor="#888",
+        showland=True,
+        landcolor="#2a2a2a",
+        showocean=True,
+        oceancolor="#0e1a2b",
+        bgcolor="rgba(0,0,0,0)",
+    )
+    fig.update_layout(
+        margin=dict(l=0, r=0, t=40, b=0),
+        height=600,
+        paper_bgcolor="rgba(0,0,0,0)",
+    )
     return fig
 
 
@@ -263,6 +282,11 @@ def plot_interactive_timeline(detected: pd.DataFrame, country: str):
         height=420,
         margin=dict(l=10, r=10, t=50, b=10),
     )
+    # On verrouille l'axe Y à [0, max] pour que le zoom X garde toujours la
+    # baseline à 0 visible. Plotly autorise quand même le box-zoom Y si
+    # l'utilisateur veut explorer un détail.
+    y_max = max(sub["n_events"].max() if not sub.empty else 1, 1)
+    fig.update_yaxes(range=[0, y_max * 1.1])
     return fig
 
 
@@ -286,4 +310,198 @@ def plot_top_countries_bar(df: pd.DataFrame, top_n: int = 10):
     )
     fig.update_layout(yaxis=dict(autorange="reversed"),
                       height=400, margin=dict(l=10, r=10, t=50, b=10))
+    return fig
+
+
+def plot_forecast(
+    historical: pd.DataFrame,
+    forecast: pd.DataFrame,
+    country: str,
+):
+    """Trace l'historique + la prévision Prophet avec bande de confiance.
+
+    Trois couches visuelles :
+    - Une zone grisée pour la bande de confiance (yhat_lower → yhat_upper).
+    - Une ligne bleue pleine pour la prédiction centrale (yhat).
+    - Une ligne foncée pour les valeurs observées passées.
+
+    Une ligne verticale pointillée marque la frontière entre le passé
+    (observé) et le futur (prédit) — c'est essentiel pour qu'on comprenne
+    visuellement ce qu'on extrapole vs ce qu'on a vu.
+    """
+    import plotly.graph_objects as go
+
+    hist = (
+        historical[historical["country"] == country]
+        .sort_values("event_date")
+        .copy()
+    )
+
+    fig = go.Figure()
+
+    # Bande de confiance (futur seulement, sinon visuellement bruyant)
+    future = forecast[forecast["is_forecast"]]
+    if not future.empty:
+        fig.add_trace(go.Scatter(
+            x=future["ds"], y=future["yhat_upper"],
+            mode="lines", line=dict(width=0),
+            showlegend=False, hoverinfo="skip",
+        ))
+        fig.add_trace(go.Scatter(
+            x=future["ds"], y=future["yhat_lower"],
+            mode="lines", line=dict(width=0),
+            fill="tonexty", fillcolor="rgba(52, 152, 219, 0.2)",
+            name="Intervalle de confiance",
+            hoverinfo="skip",
+        ))
+
+    # Prévision centrale (futur)
+    if not future.empty:
+        fig.add_trace(go.Scatter(
+            x=future["ds"], y=future["yhat"],
+            mode="lines", name="Prévision",
+            line=dict(color="#3498db", width=2.5),
+        ))
+
+    # Historique observé
+    fig.add_trace(go.Scatter(
+        x=hist["event_date"], y=hist["n_events"],
+        mode="lines", name="Historique",
+        line=dict(color="#2c3e50", width=1.3),
+    ))
+
+    # Ligne verticale séparant passé et futur.
+    # On utilise add_shape + add_annotation au lieu de add_vline pour éviter
+    # un bug Plotly récent : add_vline appelle sum() sur le Timestamp en
+    # interne, ce qui plante avec pandas >= 2.x (refus de Timestamp + int).
+    if not future.empty:
+        last_obs = hist["event_date"].max()
+        fig.add_shape(
+            type="line",
+            x0=last_obs, x1=last_obs,
+            y0=0, y1=1, yref="paper",
+            line=dict(color="#e74c3c", width=1.5, dash="dash"),
+        )
+        fig.add_annotation(
+            x=last_obs, y=1, yref="paper",
+            text=f"Fin des données ({last_obs.date()})",
+            showarrow=False,
+            xanchor="left",
+            yanchor="top",
+            font=dict(color="#e74c3c"),
+        )
+
+    fig.update_layout(
+        title=f"Prévision Prophet — {country}",
+        xaxis_title="Date",
+        yaxis_title="Nombre d'événements / jour",
+        hovermode="x unified",
+        height=450,
+        margin=dict(l=10, r=10, t=50, b=10),
+    )
+    # Range Y verrouillé à [0, max] pour que le zoom X garde la baseline à 0
+    # visible (sinon Plotly auto-rescale Y sur la fenêtre X visible).
+    y_max_hist = hist["n_events"].max() if not hist.empty else 0
+    y_max_fc = future["yhat_upper"].max() if not future.empty else 0
+    y_max = max(y_max_hist, y_max_fc, 1)
+    fig.update_yaxes(range=[0, y_max * 1.1])
+    return fig
+
+
+def plot_backtest(
+    historical: pd.DataFrame,
+    compared: pd.DataFrame,
+    country: str,
+    train_end: pd.Timestamp,
+):
+    """Visualise un backtest : vérité observée vs prévision avec bande de confiance.
+
+    Trois couches :
+        - Historique complet en gris foncé (contexte).
+        - Bande de confiance (yhat_lower → yhat_upper) en bleu pâle.
+        - Vérité observée pendant la période de test, en rouge (pour bien
+          voir si Prophet a tapé juste ou loin).
+        - Prévision centrale (yhat) en bleu.
+
+    Une ligne verticale marque la frontière entraînement / test.
+    """
+    import plotly.graph_objects as go
+
+    hist = (
+        historical[historical["country"] == country]
+        .sort_values("event_date")
+        .copy()
+    )
+
+    fig = go.Figure()
+
+    # Bande de confiance sur la période de test
+    if not compared.empty:
+        fig.add_trace(go.Scatter(
+            x=compared["ds"], y=compared["yhat_upper"],
+            mode="lines", line=dict(width=0),
+            showlegend=False, hoverinfo="skip",
+        ))
+        fig.add_trace(go.Scatter(
+            x=compared["ds"], y=compared["yhat_lower"],
+            mode="lines", line=dict(width=0),
+            fill="tonexty", fillcolor="rgba(52, 152, 219, 0.2)",
+            name="Intervalle de confiance",
+            hoverinfo="skip",
+        ))
+
+        # Prévision centrale
+        fig.add_trace(go.Scatter(
+            x=compared["ds"], y=compared["yhat"],
+            mode="lines", name="Prévision Prophet",
+            line=dict(color="#3498db", width=2.5),
+        ))
+
+    # Historique complet (avant ET pendant la période de test)
+    fig.add_trace(go.Scatter(
+        x=hist["event_date"], y=hist["n_events"],
+        mode="lines", name="Vérité observée",
+        line=dict(color="#2c3e50", width=1.3),
+    ))
+
+    # Période de test surlignée par une couleur différente
+    if not compared.empty:
+        fig.add_trace(go.Scatter(
+            x=compared["ds"], y=compared["n_events"],
+            mode="lines",
+            name="Vérité (période test)",
+            line=dict(color="#e74c3c", width=1.5),
+        ))
+
+    # Ligne verticale séparant train / test
+    fig.add_shape(
+        type="line",
+        x0=train_end, x1=train_end,
+        y0=0, y1=1, yref="paper",
+        line=dict(color="#e74c3c", width=1.5, dash="dash"),
+    )
+    fig.add_annotation(
+        x=train_end, y=1, yref="paper",
+        text=f"Fin du train ({train_end.date()})",
+        showarrow=False,
+        xanchor="left",
+        yanchor="top",
+        font=dict(color="#e74c3c"),
+    )
+
+    fig.update_layout(
+        title=f"Backtest Prophet — {country} (train/test split)",
+        xaxis_title="Date",
+        yaxis_title="Nombre d'événements / jour",
+        hovermode="x unified",
+        height=450,
+        margin=dict(l=10, r=10, t=50, b=10),
+    )
+    # Range Y locké à [0, max]
+    y_max = max(
+        hist["n_events"].max() if not hist.empty else 0,
+        compared["yhat_upper"].max() if not compared.empty else 0,
+        1,
+    )
+    fig.update_yaxes(range=[0, y_max * 1.1])
     return fig
