@@ -11,7 +11,12 @@ env/
 # Data (gardée localement, non versionnée car potentiellement lourde)
 data/raw/
 data/*.csv
+data/*.csv.gz
+# Exceptions : on commit volontairement le sample synthétique et le subset
+# UCDP compressé (utilisé en fallback par Streamlit Cloud puisque le UCDP
+# complet est trop gros pour GitHub).
 !data/sample_acled.csv
+!data/ucdp_recent.csv.gz
 
 # Outputs
 reports/figures/*.png

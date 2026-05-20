@@ -33,13 +33,17 @@ STRATÉGIE DE RECHERCHE DU FICHIER
 ===========================================================================
 
 Le loader cherche par ordre de priorité :
-    1. data/ucdp.csv           (UCDP Georeferenced Event Dataset — vraies
-                                données académiques, accès libre).
-    2. data/acled.csv          (vraies données ACLED téléchargées par
-                                l'utilisateur).
-    3. data/sample_acled.csv   (sample synthétique généré par
-                                generate_sample_data.py).
-    4. Aucun des trois ?       → on génère le sample à la volée.
+    1. data/ucdp.csv            (UCDP complet, 385k évts, ~240 MB,
+                                 PAS commité dans le repo car trop gros).
+    2. data/ucdp_recent.csv.gz  (subset UCDP 2014-2024 compressé,
+                                 ~150k évts, ~15 MB, commité dans le repo
+                                 pour que Streamlit Cloud puisse tourner
+                                 sur de vraies données).
+    3. data/acled.csv           (vraies données ACLED téléchargées par
+                                 l'utilisateur, format ACLED).
+    4. data/sample_acled.csv    (sample synthétique généré par
+                                 generate_sample_data.py).
+    5. Aucun des quatre ?       → on génère le sample à la volée.
 
 Ce fallback en cascade garantit que le projet fonctionne immédiatement
 après `git clone`, sans étape manuelle.
@@ -121,23 +125,17 @@ def _resolve_path(custom: Optional[str | Path] = None) -> Path:
             return p
         raise FileNotFoundError(f"Fichier introuvable : {p}")
 
-    ucdp = DATA_DIR / "ucdp.csv"
-    if ucdp.exists():
-        return ucdp
-
-    acled = DATA_DIR / "acled.csv"
-    if acled.exists():
-        return acled
-
-    sample = DATA_DIR / "sample_acled.csv"
-    if sample.exists():
-        return sample
+    # Ordre de priorité : UCDP complet > UCDP subset compressé > ACLED > sample.
+    for name in ["ucdp.csv", "ucdp_recent.csv.gz", "acled.csv", "sample_acled.csv"]:
+        p = DATA_DIR / name
+        if p.exists():
+            return p
 
     # Aucun fichier trouvé : on génère le sample à la volée.
     print("[data_loader] Aucun dataset trouvé, génération du sample synthétique…")
     from src.generate_sample_data import main as gen
     gen()
-    return sample
+    return DATA_DIR / "sample_acled.csv"
 
 
 def _detect_format(path: Path) -> str:
@@ -227,35 +225,91 @@ def load_events(path: Optional[str | Path] = None) -> pd.DataFrame:
 
 
 def aggregate_daily(df: pd.DataFrame, country: Optional[str] = None) -> pd.DataFrame:
-    """Renvoie le nombre d'événements + total fatalités par jour (et par pays)."""
+    """Renvoie le nombre d'événements + total fatalités par jour (et par pays).
+
+    IMPORTANT : on remplit aussi les jours SANS événement avec des zéros, dans
+    la plage temporelle de chaque pays. Sans ça :
+      - le Z-score glissant de 30 jours compterait 30 *événements* au lieu de
+        30 *jours calendaires* (résultats faussés sur les pays peu actifs) ;
+      - les visualisations relieraient des points distants par une ligne droite
+        trompeuse (les "gaps" temporels disparaissent visuellement).
+    """
     if country is not None:
         df = df[df["country"] == country]
 
     if df.empty:
         return pd.DataFrame(columns=["event_date", "country", "n_events", "fatalities"])
 
+    # Comptes bruts (jours avec événement uniquement).
     grp = (
         df.groupby([pd.Grouper(key="event_date", freq="D"), "country"])
           .agg(n_events=("event_id_cnty", "count"),
                fatalities=("fatalities", "sum"))
           .reset_index()
     )
-    return grp
+
+    # Pour chaque pays, on reindexe sur toute la plage de dates entre son
+    # premier et son dernier événement, en remplissant les jours manquants
+    # par 0. On reste localisé à la plage du pays pour ne pas inventer des
+    # zéros avant qu'on ait commencé à observer ce pays.
+    # On exclut la colonne `country` du reindex pour éviter une erreur de
+    # type (fill_value=0 vs colonne string), on la rajoute après.
+    parts = []
+    for c, sub in grp.groupby("country"):
+        sub = sub.sort_values("event_date").drop(columns="country")
+        full_range = pd.date_range(
+            start=sub["event_date"].min(),
+            end=sub["event_date"].max(),
+            freq="D",
+        )
+        sub = (
+            sub.set_index("event_date")
+               .reindex(full_range, fill_value=0)
+               .rename_axis("event_date")
+               .reset_index()
+        )
+        sub["country"] = c
+        parts.append(sub)
+
+    return pd.concat(parts, ignore_index=True)
 
 
 def aggregate_weekly(df: pd.DataFrame, country: Optional[str] = None) -> pd.DataFrame:
-    """Aggrégation hebdomadaire (lundi début de semaine)."""
+    """Agrégation hebdomadaire (lundi début de semaine).
+
+    Comme aggregate_daily, on comble les semaines sans événement par 0 pour
+    avoir une série temporelle continue.
+    """
     if country is not None:
         df = df[df["country"] == country]
     if df.empty:
         return pd.DataFrame(columns=["event_date", "country", "n_events", "fatalities"])
+
     grp = (
         df.groupby([pd.Grouper(key="event_date", freq="W-MON"), "country"])
           .agg(n_events=("event_id_cnty", "count"),
                fatalities=("fatalities", "sum"))
           .reset_index()
     )
-    return grp
+
+    parts = []
+    for c, sub in grp.groupby("country"):
+        sub = sub.sort_values("event_date").drop(columns="country")
+        full_range = pd.date_range(
+            start=sub["event_date"].min(),
+            end=sub["event_date"].max(),
+            freq="W-MON",
+        )
+        sub = (
+            sub.set_index("event_date")
+               .reindex(full_range, fill_value=0)
+               .rename_axis("event_date")
+               .reset_index()
+        )
+        sub["country"] = c
+        parts.append(sub)
+
+    return pd.concat(parts, ignore_index=True)
 
 
 if __name__ == "__main__":
