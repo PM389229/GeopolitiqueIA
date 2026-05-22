@@ -57,6 +57,8 @@ from __future__ import annotations
 
 import streamlit as st
 import pandas as pd
+import plotly.graph_objects as go
+import plotly.express as px
 
 from src.data_loader import load_events, aggregate_daily
 from src.anomaly_detection import (
@@ -123,6 +125,18 @@ def _backtest(daily: pd.DataFrame, country: str, test_days: int):
     """Cache du backtest Prophet par (pays, test_days)."""
     from src.forecasting import backtest_country
     return backtest_country(daily, country, test_days=test_days)
+
+
+@st.cache_data(show_spinner="Calcul des scores de risque…")
+def _risk_scores(detected: pd.DataFrame) -> pd.DataFrame:
+    from src.risk_scoring import compute_risk_scores
+    return compute_risk_scores(detected)
+
+
+@st.cache_data(show_spinner="Analyse de contagion géographique (peut prendre 20 sec)…")
+def _spillover(daily: pd.DataFrame):
+    from src.spillover import analyze_spillover
+    return analyze_spillover(daily)
 
 
 # --------------------------------------------------------------------------- #
@@ -192,9 +206,9 @@ col4.metric("Jours marqués anormaux", int(detected["is_anomaly"].fillna(False).
 # Tabs
 # --------------------------------------------------------------------------- #
 
-tab_overview, tab_country, tab_forecast, tab_map, tab_episodes = st.tabs(
+tab_overview, tab_country, tab_forecast, tab_map, tab_episodes, tab_risk, tab_spillover = st.tabs(
     ["📊 Vue d'ensemble", "🔎 Focus pays", "🔮 Prévision",
-     "🗺️ Carte", "🚨 Épisodes"]
+     "🗺️ Carte", "🚨 Épisodes", "🌡️ Risque actuel", "🌍 Contagion"]
 )
 
 # ---- Tab 1 : vue d'ensemble ---------------------------------------------- #
@@ -392,6 +406,188 @@ with tab_episodes:
             use_container_width=True,
             hide_index=True,
         )
+
+# ---- Tab 6 : risque actuel ----------------------------------------------- #
+with tab_risk:
+    st.subheader("🌡️ Tableau de bord du risque par pays")
+    st.markdown(
+        "Score composite (0-100) calculé à partir des **30 derniers jours** du dataset "
+        "(référence : fin du dataset UCDP, 2024-12-31). Trois composantes pondérées : "
+        "fréquence d'anomalies récentes, pic de z-score, tendance d'activité."
+    )
+
+    risk_df = _risk_scores(detected)
+
+    # KPIs rapides
+    n_high   = int((risk_df["Risque"] == "high").sum())
+    n_medium = int((risk_df["Risque"] == "medium").sum())
+    n_low    = int((risk_df["Risque"] == "low").sum())
+    c1, c2, c3 = st.columns(3)
+    c1.metric("🔴 Risque élevé",  n_high)
+    c2.metric("🟠 Risque modéré", n_medium)
+    c3.metric("🟢 Risque faible", n_low)
+
+    st.markdown("---")
+
+    # Bar chart horizontal, coloré par niveau de risque
+    color_map = {"high": "#e74c3c", "medium": "#e67e22", "low": "#27ae60"}
+    risk_display = risk_df.head(30)  # top 30 pour la lisibilité
+
+    fig_risk = go.Figure(go.Bar(
+        x=risk_display["Score"],
+        y=risk_display["Pays"],
+        orientation="h",
+        marker_color=[color_map[lvl] for lvl in risk_display["Risque"]],
+        text=risk_display["Score"].apply(lambda s: f"{s:.0f}"),
+        textposition="outside",
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Score : %{x:.1f}<br>"
+            "<extra></extra>"
+        ),
+    ))
+    fig_risk.update_layout(
+        title="Top 30 pays — Score de risque (fin de dataset)",
+        xaxis=dict(title="Score (0-100)", range=[0, 110]),
+        yaxis=dict(autorange="reversed"),
+        height=700,
+        margin=dict(l=200),
+    )
+    st.plotly_chart(fig_risk, use_container_width=True)
+
+    # Table détaillée (tous les pays)
+    with st.expander("📋 Voir le tableau complet (tous les pays)", expanded=False):
+        emoji_map = {"high": "🔴", "medium": "🟠", "low": "🟢"}
+        risk_table = risk_df.copy()
+        risk_table["Risque"] = risk_table["Risque"].map(emoji_map)
+        st.dataframe(
+            risk_table.style.format({
+                "Score":              "{:.1f}",
+                "Anomalies 30j (%)":  "{:.1f} %",
+                "Z-score max 14j":    "{:.2f}",
+                "Tendance 30j (%)":   "{:+.1f} %",
+            }),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    st.caption(
+        "⚠️ Ce score mesure l'intensité récente relative à la baseline historique du pays — "
+        "il ne prédit pas directement un futur conflit. Un pays déjà très actif (Syrie, Ukraine) "
+        "peut avoir un score modéré si son activité est stable, tandis qu'un pays calme "
+        "qui s'emballe soudainement atteindra un score élevé."
+    )
+
+# ---- Tab 7 : contagion géographique --------------------------------------- #
+with tab_spillover:
+    st.subheader("🌍 Contagion géographique")
+    st.markdown(
+        "**Question** : quand un conflit s'intensifie dans un pays, "
+        "est-ce que ça se propage aux pays voisins dans les semaines suivantes ?\n\n"
+        "**Méthode** : corrélation croisée décalée. Pour chaque paire de pays voisins "
+        "(A, B), on mesure si la série temporelle de A 'prédit' celle de B avec un "
+        "certain délai. Un pic de corrélation à lag > 0 est un signal de contagion."
+    )
+
+    spillover_df, spillover_details = _spillover(daily)
+
+    if spillover_df.empty:
+        st.warning("Aucune paire de voisins trouvée dans le dataset.")
+    else:
+        # Mise en avant des paires avec signal de contagion
+        contagion_pairs = spillover_df[spillover_df["Signal contagion ✓"] == True]
+        st.success(
+            f"**{len(contagion_pairs)} paires** sur {len(spillover_df)} montrent un signal "
+            f"de contagion détectable (la corrélation décalée dépasse la corrélation "
+            f"simultanée d'au moins 5 points)."
+        )
+
+        # Graphique à bulles : corrélation simultanée vs corrélation max
+        fig_scatter = px.scatter(
+            spillover_df,
+            x="Corrélation simultanée",
+            y="Corrélation max",
+            size=[max(0.01, c) for c in spillover_df["Corrélation max"]],
+            color="Signal contagion ✓",
+            color_discrete_map={True: "#e74c3c", False: "#95a5a6"},
+            hover_data=["Source", "Cible", "Lag optimal (jours)"],
+            text=spillover_df.apply(
+                lambda r: f"{r['Source'][:3]}→{r['Cible'][:3]}", axis=1
+            ),
+            title="Corrélation simultanée vs corrélation max décalée",
+            labels={
+                "Corrélation simultanée": "Corrélation à lag 0 (conflit partagé)",
+                "Corrélation max": "Corrélation max (meilleur lag)",
+            },
+        )
+        fig_scatter.add_shape(
+            type="line", x0=0, y0=0, x1=1, y1=1,
+            line=dict(dash="dash", color="gray", width=1),
+        )
+        fig_scatter.update_traces(textposition="top center")
+        fig_scatter.update_layout(height=500)
+        st.plotly_chart(fig_scatter, use_container_width=True)
+        st.caption(
+            "Les points **au-dessus de la diagonale** sont les paires où le décalage "
+            "améliore la corrélation — signal que A 'précède' B. "
+            "🔴 = signal de contagion détecté, ⚫ = corrélation simultanée dominante."
+        )
+
+        st.markdown("---")
+
+        # Détail par paire : courbe de corrélation vs lag
+        st.subheader("Détail par paire")
+        available_pairs = [f"{a} → {b}" for (a, b) in spillover_details.keys()]
+        selected_pair_str = st.selectbox("Sélectionner une paire", available_pairs)
+        idx = available_pairs.index(selected_pair_str)
+        pair_key = list(spillover_details.keys())[idx]
+        corrs = spillover_details[pair_key]
+        best_lag = int(pd.Series(corrs).idxmax())
+
+        fig_lag = go.Figure()
+        fig_lag.add_trace(go.Scatter(
+            x=list(range(len(corrs))),
+            y=corrs,
+            mode="lines",
+            name="Corrélation",
+            line=dict(color="#3498db", width=2),
+        ))
+        fig_lag.add_vline(
+            x=best_lag, line_dash="dash", line_color="#e74c3c",
+            annotation_text=f"Lag optimal : {best_lag}j",
+            annotation_position="top right",
+        )
+        fig_lag.add_hline(y=0, line_color="gray", line_width=1)
+        fig_lag.update_layout(
+            title=f"Corrélation décalée : {pair_key[0]} → {pair_key[1]}",
+            xaxis_title="Décalage (jours) — A précède B",
+            yaxis_title="Corrélation de Pearson",
+            height=400,
+        )
+        st.plotly_chart(fig_lag, use_container_width=True)
+
+        row = spillover_df[
+            (spillover_df["Source"] == pair_key[0]) &
+            (spillover_df["Cible"]  == pair_key[1])
+        ].iloc[0]
+        col_a, col_b, col_c = st.columns(3)
+        col_a.metric("Corrélation à lag 0",   f"{row['Corrélation simultanée']:.3f}")
+        col_b.metric("Corrélation max",        f"{row['Corrélation max']:.3f}")
+        col_c.metric("Lag optimal",            f"{row['Lag optimal (jours)']} jours")
+
+        st.markdown("---")
+
+        # Tableau récapitulatif
+        with st.expander("📋 Tableau complet des paires analysées", expanded=False):
+            st.dataframe(spillover_df, use_container_width=True, hide_index=True)
+
+    st.caption(
+        "⚠️ Corrélation ≠ causalité. Un facteur régional commun (instabilité politique, "
+        "crise économique, acteur tiers) peut créer une corrélation sans contagion directe. "
+        "Pour tester la causalité, on utiliserait un test de causalité de Granger ou un "
+        "modèle de Hawkes — pistes d'amélioration documentées dans le README."
+    )
+
 
 st.markdown("---")
 st.caption("Projet portfolio — Détection d'anomalies sur séries temporelles géopolitiques.")
