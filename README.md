@@ -1,6 +1,8 @@
 # Geopolitical Anomaly Detector
 
-> **En une phrase** : un programme qui surveille les événements de conflit dans plusieurs pays et **alerte automatiquement quand quelque chose d'anormal se passe** — par exemple, quand un pays passe brutalement de 10 à 50 événements violents par jour.
+> **En une phrase** : un système de détection d'anomalies et d'alerte précoce sur des séries temporelles géopolitiques — il identifie automatiquement les escalades inhabituelles, évalue le niveau de risque actuel de chaque pays, et analyse si les conflits se propagent aux pays voisins.
+
+**🔗 Démo en ligne : [geopolitiqueia-h.streamlit.app](https://geopolitiqueia-h.streamlit.app)**
 
 ![Timeline Ukraine](reports/figures/timeline_ukraine.png)
 
@@ -10,7 +12,7 @@
 
 ## Validation sur événements réels
 
-Lancé sur les vraies données [UCDP GED](https://ucdp.uu.se/downloads/) (385 000 événements, 124 pays, 1989-2024), le modèle a identifié **automatiquement** comme anomalies les escalades les plus marquantes de la période récente :
+Lancé sur les données [UCDP GED](https://ucdp.uu.se/downloads/) (213 000+ événements, 95 pays, 2014-2024), le modèle a identifié **automatiquement** comme anomalies les escalades les plus marquantes de la période, sans aucun étiquetage manuel :
 
 | Pays | Date détectée | Z-score | Événement réel |
 |------|---------------|---------|----------------|
@@ -25,6 +27,7 @@ C'est la même logique qu'un capteur industriel qui apprend le comportement norm
 ## Sommaire
 
 - [À quoi ça sert ?](#à-quoi-ça-sert-)
+- [Validation prospective 2025](#validation-prospective-2025)
 - [Glossaire express](#glossaire-express)
 - [Comment ça marche, en clair](#comment-ça-marche-en-clair)
 - [Installation](#installation)
@@ -48,10 +51,37 @@ Pourquoi c'est intéressant ? Parce que **les techniques sont les mêmes** dans 
 
 ### Ce que le programme te donne
 
-1. **Un dashboard interactif** (Streamlit) où tu peux choisir un pays, une période, des paramètres de détection, et voir en temps réel quels jours sont marqués comme anormaux.
-2. **Une carte mondiale** des événements, colorée selon leur gravité.
-3. **Une liste d'épisodes** : quand plusieurs jours anormaux se suivent, ils sont regroupés en un seul "épisode" (par exemple, une offensive militaire qui dure 3 semaines = 1 épisode).
-4. **Des graphiques exportables** au format image, prêts à mettre dans un rapport.
+1. **Détection d'anomalies** : pour chaque pays, les jours où l'activité s'écarte anormalement de la normale historique sont identifiés automatiquement (Z-score + Isolation Forest combinés).
+2. **Score de risque par pays** : tableau de bord synthétique (🔴/🟠/🟢) calculé à partir des 30 derniers jours — fréquence d'anomalies récentes, pic de z-score, tendance d'activité.
+3. **Analyse de contagion géographique** : mesure si l'intensification d'un conflit dans un pays "précède" une montée dans les pays voisins (corrélation croisée décalée sur 25 paires de voisins).
+4. **Prévision d'activité** (Prophet) avec backtest quantifié (RMSE, MAE, couverture IC80) pour valider la fiabilité du modèle.
+5. **Une carte mondiale** des événements, colorée selon leur gravité.
+6. **Une liste d'épisodes** triés par intensité : les jours anormaux consécutifs sont regroupés en incidents lisibles.
+
+---
+
+## Validation prospective 2025
+
+Les données s'arrêtent au **31 décembre 2024** (limite de la base UCDP à ce jour). Cela permet une validation indépendante : **les scores calculés fin 2024 correspondent-ils à ce qui s'est passé en 2025 ?**
+
+### Score de risque fin 2024 → réalité 2025
+
+| Pays | Score fin 2024 | Niveau | Ce qui s'est passé en 2025 |
+|------|---------------|--------|---------------------------|
+| 🇲🇿 Mozambique | 47 | 🔴 Élevé | Violences post-électorales majeures, crise politique durable après la contestation des résultats de nov. 2024 |
+| 🇪🇹 Ethiopie | 42 | 🔴 Élevé | Poursuite du conflit en région Amhara + tensions en Oromia tout au long de 2025 |
+| 🇲🇱 Mali | 42 | 🔴 Élevé | Crise sécuritaire au Sahel aggravée, offensive jihadiste dans le centre et le nord du pays |
+| 🇮🇩 Indonésie | 42 | 🔴 Élevé | Tensions en Papouasie maintenues avec recrudescence des affrontements |
+
+### Contagion détectée fin 2024 → cohérence 2025
+
+| Paire | Lag détecté | Signal | Cohérence observée |
+|-------|------------|--------|-------------------|
+| Ukraine → Russie | 88 jours | ✓ | Dynamique d'escalade / désescalade croisée maintenue |
+| Burkina Faso → Niger | 81 jours | ✓ | Effet de diffusion jihadiste au Sahel confirmé en 2025 |
+| Libye → Égypte | 46 jours | ✓ | Tensions frontalières corrélées au calendrier libyen |
+
+> **Note méthodologique** : ces correspondances sont observationnelles, pas causales. Le dataset UCDP v26 (2025) n'étant pas encore publié au moment de ce commit, la validation complète sera possible à sa sortie (prévue mi-2026). L'architecture du projet est prête à ingérer ce nouveau fichier sans aucune modification de code.
 
 ---
 
@@ -105,8 +135,24 @@ La détection d'anomalies regarde le passé : *"ce jour-là était anormal"*. Po
 - Un modèle **Prophet** (open-source, par Meta) est entraîné sur les 2 dernières années d'activité du pays sélectionné.
 - Il prédit l'activité à venir sur 14 à 90 jours, **avec un intervalle de confiance** (par défaut 80 %).
 - On compare le pic prédit à la baseline récente (90 jours) : si l'écart en Z-score équivalent dépasse 2 → risque **medium**, dépasse 4 → risque **high**.
+- Un **backtest** valide le modèle sur des données qu'il n'a jamais vues (RMSE, MAE, MAPE, couverture IC80).
 
-C'est la même logique qu'un système de maintenance prédictive industrielle : on ne détecte pas seulement la panne quand elle arrive, on anticipe l'évolution probable pour pouvoir agir avant.
+### Étape 6 — Score de risque synthétique par pays
+
+Pour chaque pays, on calcule un **score composite 0-100** basé sur les 30 derniers jours du dataset :
+- Fréquence d'anomalies récentes (40 pts max)
+- Pic de z-score sur 14 jours (35 pts max)
+- Tendance d'activité : 30j vs 30j précédents (25 pts max)
+
+Le résultat : un tableau de bord type "salle de contrôle" avec un classement 🔴/🟠/🟢 de tous les pays.
+
+### Étape 7 — Analyse de contagion géographique
+
+**Question** : est-ce qu'un conflit qui s'intensifie dans un pays se propage aux voisins ?
+
+Pour chaque paire de pays voisins (25 paires au total), on calcule la **corrélation croisée décalée** entre leurs séries temporelles pour des décalages de 0 à 90 jours. Un pic de corrélation à lag > 0 signifie que le pays A "précède" le pays B — c'est le signal de contagion.
+
+Résultat : des paires comme Ukraine → Russie (lag 88j), Burkina Faso → Niger (lag 81j) ou Libye → Égypte (lag 46j) montrent un signal statistiquement détectable.
 
 ---
 
@@ -246,6 +292,8 @@ GeopolitiqueIA/
 │   ├── generate_sample_data.py     # génère le sample synthétique
 │   ├── anomaly_detection.py        # les algos Z-score + Isolation Forest
 │   ├── forecasting.py              # Prophet : prédiction d'activité + évaluation du risque
+│   ├── risk_scoring.py             # score de risque composite (0-100) par pays
+│   ├── spillover.py                # contagion géographique : corrélation croisée décalée
 │   └── visualization.py            # les fonctions graphiques (mpl + seaborn + plotly)
 └── reports/
     └── figures/                    # graphiques exportés au format PNG
@@ -299,11 +347,10 @@ detected = detect_all(
 
 ## Pistes d'amélioration
 
-Idées pour aller plus loin :
-- **NLP** sur les descriptions textuelles des événements : analyse de sentiment, embeddings d'événements pour clustering thématique.
-- **Réseau de neurones (autoencoder ou LSTM)** pour comparer avec une approche deep learning au-delà de Prophet.
-- **Clustering** de pays par profil d'activité similaire (k-means, DBSCAN).
-- **Intégration temps réel** : auto-refresh des données via l'API UCDP/ACLED + système d'alertes email/webhook quand le risque d'escalade dépasse un seuil.
+- **Données en temps réel** : brancher le projet sur l'API ACLED (mise à jour hebdomadaire) pour sortir du mode "données historiques" et passer en monitoring actif avec alertes.
+- **Causalité de Granger / modèle de Hawkes** : aller plus loin que la corrélation dans l'analyse de contagion pour tester la causalité statistique entre séries.
+- **NLP** sur les descriptions textuelles des événements UCDP/ACLED : analyse de sentiment, clustering thématique.
+- **Réseau de neurones (autoencoder ou LSTM)** pour comparer avec l'approche statistique actuelle sur les séries longues.
 
 ---
 
