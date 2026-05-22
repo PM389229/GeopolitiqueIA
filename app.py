@@ -502,35 +502,52 @@ with tab_spillover:
             f"simultanée d'au moins 5 points)."
         )
 
-        # Graphique à bulles : corrélation simultanée vs corrélation max
-        fig_scatter = px.scatter(
-            spillover_df,
-            x="Corrélation simultanée",
-            y="Corrélation max",
-            size=[max(0.01, c) for c in spillover_df["Corrélation max"]],
-            color="Signal contagion ✓",
-            color_discrete_map={True: "#e74c3c", False: "#95a5a6"},
-            hover_data=["Source", "Cible", "Lag optimal (jours)"],
-            text=spillover_df.apply(
-                lambda r: f"{r['Source'][:3]}→{r['Cible'][:3]}", axis=1
+        # Bar chart groupé : corrélation lag 0 vs corrélation max, par paire
+        pair_labels = spillover_df.apply(
+            lambda r: f"{r['Source']} → {r['Cible']}", axis=1
+        ).tolist()
+        bar_colors = [
+            "#e74c3c" if sig else "#3498db"
+            for sig in spillover_df["Signal contagion ✓"]
+        ]
+
+        fig_bars = go.Figure()
+        fig_bars.add_trace(go.Bar(
+            name="Corrélation simultanée (lag 0)",
+            x=spillover_df["Corrélation simultanée"],
+            y=pair_labels,
+            orientation="h",
+            marker_color="#bdc3c7",
+            hovertemplate="<b>%{y}</b><br>Corrélation lag 0 : %{x:.3f}<extra></extra>",
+        ))
+        fig_bars.add_trace(go.Bar(
+            name="Corrélation max (meilleur lag)",
+            x=spillover_df["Corrélation max"],
+            y=pair_labels,
+            orientation="h",
+            marker_color=bar_colors,
+            hovertemplate=(
+                "<b>%{y}</b><br>"
+                "Corrélation max : %{x:.3f}<br>"
+                "Lag optimal : " +
+                spillover_df["Lag optimal (jours)"].astype(str) + " jours" +
+                "<extra></extra>"
             ),
-            title="Corrélation simultanée vs corrélation max décalée",
-            labels={
-                "Corrélation simultanée": "Corrélation à lag 0 (conflit partagé)",
-                "Corrélation max": "Corrélation max (meilleur lag)",
-            },
+        ))
+        fig_bars.update_layout(
+            barmode="group",
+            title="Corrélation simultanée vs corrélation max décalée — par paire de voisins",
+            xaxis_title="Corrélation de Pearson",
+            yaxis=dict(autorange="reversed"),
+            height=max(400, len(spillover_df) * 35),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+            margin=dict(l=220),
         )
-        fig_scatter.add_shape(
-            type="line", x0=0, y0=0, x1=1, y1=1,
-            line=dict(dash="dash", color="gray", width=1),
-        )
-        fig_scatter.update_traces(textposition="top center")
-        fig_scatter.update_layout(height=500)
-        st.plotly_chart(fig_scatter, use_container_width=True)
+        st.plotly_chart(fig_bars, use_container_width=True)
         st.caption(
-            "Les points **au-dessus de la diagonale** sont les paires où le décalage "
-            "améliore la corrélation — signal que A 'précède' B. "
-            "🔴 = signal de contagion détecté, ⚫ = corrélation simultanée dominante."
+            "Quand la barre **colorée** (corrélation max) dépasse la barre **grise** "
+            "(corrélation à lag 0), c'est le signal que A 'précède' B — effet de contagion. "
+            "🔴 = signal détecté, 🔵 = corrélation simultanée dominante."
         )
 
         st.markdown("---")
