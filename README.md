@@ -1,8 +1,10 @@
 # Geopolitical Anomaly Detector
 
-> **En une phrase** : un système de détection d'anomalies et d'alerte précoce sur des séries temporelles géopolitiques — il identifie automatiquement les escalades inhabituelles, évalue le niveau de risque actuel de chaque pays, et analyse si les conflits se propagent aux pays voisins.
+> **En une phrase** : un dashboard d'analyse de données géopolitiques qui détecte automatiquement les escalades inhabituelles, évalue le niveau de risque par pays et analyse la propagation des conflits entre pays voisins.
 
 **🔗 Démo en ligne : [geopolitiqueia-h.streamlit.app](https://geopolitiqueia-h.streamlit.app)**
+
+> **Stack analytique** : statistique (Z-score glissant) + machine learning non-supervisé (Isolation Forest) + forecasting (Prophet) + analyse de corrélation — pas de deep learning ni de traitement du langage.
 
 ![Timeline Ukraine](reports/figures/timeline_ukraine.png)
 
@@ -47,7 +49,9 @@ Imagine un opérateur dans une centrale industrielle : il regarde des écrans av
 
 Ce projet applique exactement la même logique, mais sur des données **géopolitiques** : au lieu de capteurs physiques, on observe des séries temporelles d'événements de conflit (combats, attentats, violence contre civils) par pays. Le programme apprend ce qui est "normal" pour chaque pays, puis lève une alerte quand l'activité devient anormalement élevée.
 
-Pourquoi c'est intéressant ? Parce que **les techniques sont les mêmes** dans les deux cas : c'est ce qu'on appelle de la *maintenance prédictive* en industrie, et de l'*early warning* en relations internationales. Le code, lui, ne fait pas la différence.
+Pourquoi c'est intéressant ? Parce que **les techniques sont les mêmes** dans les deux cas : c'est ce qu'on appelle de la *maintenance prédictive* en industrie, et de l'*early warning* en relations internationales.
+
+> **Honnêteté sur la stack** : ce projet est de la **data science appliquée**, pas de l'IA au sens strict. Il n'y a pas de deep learning, de réseau de neurones ni de traitement du langage naturel. L'Isolation Forest est du ML non-supervisé classique ; le Z-score est de la statistique pure. La valeur du projet réside dans le pipeline complet (données → détection → visualisation → analyse) et dans la validation sur des événements réels.
 
 ### Ce que le programme te donne
 
@@ -309,8 +313,8 @@ Chaque fichier `.py` est commenté pour expliquer ce qu'il fait — un dev peut 
 |-----------|-------|-------------------|
 | Langage | **Python 3.10+** | Standard de l'industrie pour la data science |
 | Manipulation de données | **pandas, numpy** | Indispensables pour les séries temporelles |
-| Machine learning | **scikit-learn** | Pour l'Isolation Forest |
-| Forecasting | **Prophet** | Prévision de l'activité avec bandes de confiance, robuste aux trous de données |
+| ML non-supervisé | **scikit-learn** | Isolation Forest pour la détection d'anomalies multivariées |
+| Forecasting | **Prophet** | Prévision de séries temporelles avec bandes de confiance (pas du deep learning) |
 | Visualisations statiques | **matplotlib, seaborn** | Graphiques propres pour rapports / impressions |
 | Visualisations interactives | **plotly** | Cartes et timelines avec zoom et hover |
 | Interface web | **Streamlit** | Transforme un script Python en dashboard en 50 lignes |
